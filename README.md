@@ -15,6 +15,18 @@ macOS 菜单栏应用：调用 [MiniMax CLI（mmx）](https://github.com/MiniMax
 - **模板变量**（中文）：`{通用·窗口}` `{通用·本周}` `{视频·窗口}` `{视频·本周}` `{图片·窗口}` `{语音·本周}` `{最低}`，例如 `通用{通用·窗口}% 视频{视频·窗口}%`
 - 自动探测 mmx 位置：常见安装位置（`/opt/homebrew/bin` → `/usr/local/bin` → `~/.local/bin` → `~/bin`）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → `PATH`
 
+## 安装
+
+```bash
+# Homebrew
+brew install --cask NCLSFU/tap/mplanbar
+
+# 或脚本安装（不依赖 Homebrew）
+curl -fsSL https://raw.githubusercontent.com/NCLSFU/homebrew-tap/main/install.sh | bash
+```
+
+Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mplanbar`。
+
 ## 前置条件
 
 - macOS 14+（Apple Silicon）
@@ -23,7 +35,7 @@ macOS 菜单栏应用：调用 [MiniMax CLI（mmx）](https://github.com/MiniMax
 ## 从源码构建
 
 ```bash
-./Scripts/build_app.sh   # 产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.0.zip
+./Scripts/build_app.sh   # 产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.1.zip
 ```
 
 要求：Xcode Command Line Tools（`swiftc`），不需要完整 Xcode。
