@@ -64,7 +64,10 @@ mplanbar/
 │   ├── LabelFormatter.swift # 文字模板渲染与变量
 │   ├── Theme.swift          # 统一配色与组件样式
 │   └── Models.swift         # quota JSON 数据模型
-└── Scripts/build_app.sh     # 构建 .app + zip
+├── Resources/AppIcon.icns   # 应用图标（由 make_icon.swift 生成）
+└── Scripts/
+    ├── build_app.sh         # 构建 .app + zip
+    └── make_icon.swift      # 矢量绘制应用图标，输出 .iconset
 ```
 
 ## 说明

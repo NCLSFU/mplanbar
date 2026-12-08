@@ -15,6 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 echo "==> 组装 $APP"
 cp ".build/$CONFIG/MPlanBar" "$APP/Contents/MacOS/MPlanBar"
+cp "Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -27,14 +28,16 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <string>MPlanBar</string>
     <key>CFBundleIdentifier</key>
     <string>com.mplanbar.app</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>MPlanBar</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.1</string>
+    <string>1.0.2</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -54,10 +57,10 @@ EOF
 echo "==> 临时签名（ad-hoc）"
 codesign --force --deep -s - "$APP"
 
-echo "==> 打包 dist/MPlanBar-1.0.1.zip"
+echo "==> 打包 dist/MPlanBar-1.0.2.zip"
 cd dist
-rm -f MPlanBar-1.0.1.zip
-zip -qry MPlanBar-1.0.1.zip MPlanBar.app
+rm -f MPlanBar-1.0.2.zip
+zip -qry MPlanBar-1.0.2.zip MPlanBar.app
 cd ..
 
 echo "完成：dist/MPlanBar.app"
