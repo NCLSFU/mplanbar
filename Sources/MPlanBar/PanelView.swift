@@ -1,0 +1,380 @@
+import SwiftUI
+
+/// 点击菜单栏图标弹出的面板
+struct PanelView: View {
+    @EnvironmentObject var service: QuotaService
+    @EnvironmentObject var settings: AppSettings
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+
+            if let err = service.error {
+                ErrorBanner(message: err)
+            }
+
+            if service.models.isEmpty {
+                if service.error == nil {
+                    EmptyStateView(isRefreshing: service.isRefreshing)
+                }
+            } else {
+                SummaryCard(models: service.models, warnAt: settings.warnThreshold)
+                ForEach(service.models) { model in
+                    ModelCard(model: model, warnAt: settings.warnThreshold)
+                }
+            }
+
+            Divider().overlay(.separator.opacity(0.6))
+
+            footer
+        }
+        .padding(14)
+        .frame(width: 328)
+        .task { await service.refresh() }
+    }
+
+    // MARK: - 头部
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.accentColor, Color.accentColor.opacity(0.62)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 26, height: 26)
+            .shadow(color: Color.accentColor.opacity(0.28), radius: 4, y: 2)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("M Plan 套餐余量")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(lastUpdatedText)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            RefreshButton(isRefreshing: service.isRefreshing) {
+                Task { await service.refresh() }
+            }
+        }
+    }
+
+    // MARK: - 底部
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            CapsuleActionButton(title: "设置", systemImage: "gearshape") {
+                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
+            }
+            CapsuleActionButton(title: "退出", systemImage: "power") {
+                NSApp.terminate(nil)
+            }
+            Spacer()
+            Text("mmx quota")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private var lastUpdatedText: String {
+        guard let date = service.lastUpdated else {
+            return service.isRefreshing ? "正在获取…" : "尚未刷新"
+        }
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return "更新于 \(f.string(from: date))"
+    }
+}
+
+// MARK: - 刷新按钮
+
+private struct RefreshButton: View {
+    let isRefreshing: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if isRefreshing {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 26, height: 26)
+        } else {
+            Button(action: action) {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(CircleIconButtonStyle())
+            .help("立即刷新")
+        }
+    }
+}
+
+// MARK: - 总览卡片（最低余量）
+
+private struct SummaryCard: View {
+    let models: [ModelRemain]
+    var warnAt: Int = 20
+
+    private var lowest: (model: ModelRemain, title: String, percent: Int)? {
+        var best: (ModelRemain, String, Int)?
+        for m in models {
+            if best == nil || m.intervalRemainingPercent < best!.2 {
+                best = (m, "5 小时窗口", m.intervalRemainingPercent)
+            }
+            if best == nil || m.weeklyRemainingPercent < best!.2 {
+                best = (m, "本周额度", m.weeklyRemainingPercent)
+            }
+        }
+        return best.map { (model: $0.0, title: $0.1, percent: $0.2) }
+    }
+
+    var body: some View {
+        if let item = lowest {
+            let color = QuotaStyle.color(for: item.percent, warnAt: warnAt)
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .stroke(.quaternary.opacity(0.9), lineWidth: 6)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(max(0, min(100, item.percent))) / 100)
+                        .stroke(
+                            QuotaStyle.gradient(for: item.percent, warnAt: warnAt),
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.5), value: item.percent)
+                    Text("\(item.percent)")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(color)
+                }
+                .frame(width: 54, height: 54)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("最低余量")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Text("\(item.model.displayName) · \(item.title)")
+                        .font(.system(size: 13, weight: .semibold))
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 5, height: 5)
+                        Text(QuotaStyle.statusText(for: item.percent, warnAt: warnAt))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(color)
+                    }
+                }
+
+                Spacer()
+            }
+            .padding(12)
+            .background(QuotaStyle.cardBackground())
+        }
+    }
+}
+
+// MARK: - 模型卡片
+
+struct ModelCard: View {
+    let model: ModelRemain
+    var warnAt: Int = 20
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Image(systemName: QuotaStyle.symbol(for: model.modelName))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        QuotaStyle.tint(for: model.modelName),
+                                        QuotaStyle.tint(for: model.modelName).opacity(0.7)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+
+                Text(model.displayName)
+                    .font(.system(size: 13, weight: .semibold))
+
+                if let boost = model.weeklyBoostPermille, boost > 1000 {
+                    Text(String(format: "×%.1f", Double(boost) / 1000))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                }
+
+                Spacer()
+            }
+
+            MetricRow(
+                title: "5 小时窗口",
+                percent: model.intervalRemainingPercent,
+                resetAt: model.intervalEndTime,
+                used: model.intervalUsed,
+                total: model.intervalTotal,
+                warnAt: warnAt
+            )
+            MetricRow(
+                title: "本周额度",
+                percent: model.weeklyRemainingPercent,
+                resetAt: model.weeklyEndTime,
+                used: model.weeklyUsed,
+                total: model.weeklyTotal,
+                warnAt: warnAt
+            )
+        }
+        .padding(12)
+        .background(QuotaStyle.cardBackground())
+    }
+}
+
+// MARK: - 单行指标（标题 + 百分比 + 进度条 + 重置时间）
+
+struct MetricRow: View {
+    let title: String
+    let percent: Int
+    let resetAt: Double?
+    var used: Int?
+    var total: Int?
+    var warnAt: Int = 20
+
+    private var color: Color { QuotaStyle.color(for: percent, warnAt: warnAt) }
+
+    private var usageText: String? {
+        guard let total, total > 0, let used else { return nil }
+        return "已用 \(used)/\(total)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                if let usageText {
+                    Text(usageText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+
+                Spacer()
+
+                Text("\(percent)%")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.quaternary.opacity(0.85))
+                    Capsule()
+                        .fill(QuotaStyle.gradient(for: percent, warnAt: warnAt))
+                        .frame(
+                            width: max(6, geo.size.width * CGFloat(max(0, min(100, percent))) / 100)
+                        )
+                }
+            }
+            .frame(height: 6)
+            .animation(.easeOut(duration: 0.45), value: percent)
+
+            if let ms = resetAt {
+                HStack(spacing: 3) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 8.5))
+                    Text("重置于 \(Self.formatReset(ms))")
+                        .font(.system(size: 10))
+                }
+                .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private static func formatReset(_ ms: Double) -> String {
+        let date = Date(timeIntervalSince1970: ms / 1000)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        let now = Date()
+        if Calendar.current.isDate(date, inSameDayAs: now) {
+            f.dateFormat = "HH:mm"
+            return "今天 \(f.string(from: date))"
+        }
+        f.dateFormat = "M/d HH:mm"
+        return f.string(from: date)
+    }
+}
+
+// MARK: - 错误提示
+
+private struct ErrorBanner: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(QuotaStyle.critical)
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: QuotaStyle.innerRadius, style: .continuous)
+                .fill(QuotaStyle.critical.opacity(0.12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: QuotaStyle.innerRadius, style: .continuous)
+                        .strokeBorder(QuotaStyle.critical.opacity(0.28), lineWidth: 0.5)
+                )
+        )
+    }
+}
+
+// MARK: - 空状态
+
+private struct EmptyStateView: View {
+    let isRefreshing: Bool
+
+    var body: some View {
+        VStack(spacing: 7) {
+            if isRefreshing {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "tray")
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundStyle(.tertiary)
+            }
+            Text(isRefreshing ? "正在获取额度…" : "暂无数据")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .background(QuotaStyle.cardBackground())
+    }
+}

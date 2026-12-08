@@ -1,0 +1,104 @@
+import Foundation
+import Combine
+import ServiceManagement
+
+/// 全局设置（持久化到 UserDefaults）
+@MainActor
+final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+
+    @Published var refreshSeconds: Int {
+        didSet { UserDefaults.standard.set(refreshSeconds, forKey: "refreshSeconds") }
+    }
+    @Published var labelMode: String {
+        didSet { UserDefaults.standard.set(labelMode, forKey: "labelMode") }
+    }
+    /// 菜单栏展示哪些余量项（可多选，key 见 MetricResolver.options）
+    @Published var menuBarMetrics: [String] {
+        didSet { UserDefaults.standard.set(menuBarMetrics, forKey: "menuBarMetrics") }
+    }
+    @Published var customTemplate: String {
+        didSet { UserDefaults.standard.set(customTemplate, forKey: "customTemplate") }
+    }
+    @Published var warnThreshold: Int {
+        didSet { UserDefaults.standard.set(warnThreshold, forKey: "warnThreshold") }
+    }
+    @Published var mmxPathOverride: String {
+        didSet { UserDefaults.standard.set(mmxPathOverride, forKey: "mmxPathOverride") }
+    }
+    @Published var launchAtLogin: Bool {
+        didSet { UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin") }
+    }
+
+    private init() {
+        let d = UserDefaults.standard
+        d.register(defaults: [
+            "refreshSeconds": AppDefaults.refreshSeconds,
+            "labelMode": AppDefaults.labelMode,
+            "menuBarMetrics": AppDefaults.menuBarMetrics,
+            "customTemplate": AppDefaults.customTemplate,
+            "warnThreshold": AppDefaults.warnThreshold,
+            "mmxPathOverride": AppDefaults.mmxPathOverride,
+            "launchAtLogin": AppDefaults.launchAtLogin,
+        ])
+        // 迁移旧版「分钟」设置
+        if d.object(forKey: "refreshSeconds") == nil,
+           let oldMinutes = d.object(forKey: "refreshMinutes") as? Int, oldMinutes > 0 {
+            d.set(oldMinutes * 60, forKey: "refreshSeconds")
+        }
+        refreshSeconds = d.integer(forKey: "refreshSeconds")
+        labelMode = Self.normalizeLabelMode(d.string(forKey: "labelMode"))
+
+        // 展示内容：过滤掉已不认识的 key，保证至少一项
+        let validKeys = Set(MetricResolver.options().map(\.key))
+        let stored = (d.array(forKey: "menuBarMetrics") as? [String]) ?? AppDefaults.menuBarMetrics
+        let cleaned = stored.filter { validKeys.contains($0) }
+        menuBarMetrics = cleaned.isEmpty ? AppDefaults.menuBarMetrics : cleaned
+
+        // 迁移旧版英文模板变量 → 中文变量，并写回
+        let rawTemplate = d.string(forKey: "customTemplate") ?? AppDefaults.customTemplate
+        let migrated = LabelFormatter.migrateToChinese(rawTemplate)
+        if migrated != rawTemplate {
+            d.set(migrated, forKey: "customTemplate")
+        }
+        customTemplate = migrated
+
+        warnThreshold = d.integer(forKey: "warnThreshold")
+        mmxPathOverride = d.string(forKey: "mmxPathOverride") ?? AppDefaults.mmxPathOverride
+        launchAtLogin = d.bool(forKey: "launchAtLogin")
+    }
+
+    /// 兼容历史版本的显示模式值
+    private static func normalizeLabelMode(_ raw: String?) -> String {
+        switch raw {
+        case "bar", "bar_number", "ring", "ring_only", "text": return raw!
+        case "icon": return "ring_only"
+        case "template": return "text"
+        default: return AppDefaults.labelMode
+        }
+    }
+
+    /// 恢复默认设置。
+    /// 保留 mmx 路径与开机自启这两项机器相关配置，避免误删用户环境里的设置。
+    func resetToDefaults() {
+        refreshSeconds = AppDefaults.refreshSeconds
+        labelMode = AppDefaults.labelMode
+        menuBarMetrics = AppDefaults.menuBarMetrics
+        customTemplate = AppDefaults.customTemplate
+        warnThreshold = AppDefaults.warnThreshold
+    }
+
+    /// 开机自启（SMAppService）
+    func applyLaunchAtLogin(_ on: Bool) {
+        launchAtLogin = on
+        do {
+            if on {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            NSLog("MPlanBar: SMAppService 操作失败: \(error.localizedDescription)")
+        }
+    }
+}

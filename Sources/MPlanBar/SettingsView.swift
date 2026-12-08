@@ -1,0 +1,520 @@
+import SwiftUI
+
+/// 设置窗口
+struct SettingsView: View {
+    @EnvironmentObject var service: QuotaService
+    @EnvironmentObject var settings: AppSettings
+
+    private let styleOptions: [(id: String, title: String, subtitle: String)] = [
+        ("bar", "进度条", "像系统电量一样，一眼看出余量"),
+        ("bar_number", "进度条 + 数字", "进度条右侧附带百分比"),
+        ("ring_only", "环形进度", "更紧凑的圆环"),
+        ("ring", "环形 + 数字", "圆环右侧附带百分比"),
+        ("text", "文字模板", "自定义任意文本与变量")
+    ]
+
+    private let presets: [(name: String, template: String, hint: String)] = [
+        ("默认", AppDefaults.customTemplate, "默认模板：字母前缀 + 各模型 5 小时窗口剩余%"),
+        ("中文全称", "通用{通用·窗口}% 视频{视频·窗口}%", "每个模型名 + 5 小时窗口剩余%"),
+        ("仅最低", "剩 {最低}%", "只显示所有额度中最低的一项"),
+        ("本周", "周 {通用·本周}%/{视频·本周}%", "通用周% / 视频周%"),
+        ("窗口+周", "通用{通用·窗口}/{通用·本周}%", "通用：窗口% / 周%")
+    ]
+
+    var body: some View {
+        Form {
+            Section("菜单栏显示") {
+                VStack(spacing: 6) {
+                    ForEach(styleOptions, id: \.id) { option in
+                        LabelStyleRow(
+                            title: option.title,
+                            subtitle: option.subtitle,
+                            isSelected: settings.labelMode == option.id,
+                            action: { settings.labelMode = option.id }
+                        ) {
+                            labelPreview(option.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
+                if settings.labelMode == "text" {
+                    templateEditor
+                } else {
+                    metricPicker
+                }
+
+                thresholdBlock
+            }
+
+            Section("刷新") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("自动刷新间隔：\(Self.formatSeconds(settings.refreshSeconds))")
+                        .font(.subheadline)
+                    Slider(
+                        value: Binding(
+                            get: { Double(settings.refreshSeconds) },
+                            set: { settings.refreshSeconds = Int($0) }
+                        ),
+                        in: 10...3600,
+                        step: 10
+                    )
+                    HStack {
+                        Text("10 秒")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Text("60 分钟")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach([30, 60, 300, 900, 1800], id: \.self) { seconds in
+                            Button(Self.formatSeconds(seconds)) {
+                                settings.refreshSeconds = seconds
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                Text("每次打开菜单面板时也会自动刷新一次。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("mmx 命令") {
+                TextField("自定义 mmx 路径（留空自动探测）", text: $settings.mmxPathOverride)
+                    .textFieldStyle(.roundedBorder)
+                Text("自动探测顺序：常见安装位置（/opt/homebrew/bin → /usr/local/bin → ~/.local/bin → ~/bin）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → PATH。留空即自动探测。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let p = service.currentMMXPath {
+                    Text("当前使用：\(p)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            Section("其他") {
+                Toggle("开机自动启动", isOn: launchBinding)
+
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("恢复默认设置")
+                        Text("把菜单栏样式、展示内容、文字模板、刷新间隔与预警阈值恢复为默认值；mmx 路径与开机自启保持不变。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("恢复默认") {
+                        settings.resetToDefaults()
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480, height: 760)
+    }
+
+    // MARK: - 菜单栏样式预览（与真实菜单栏一致）
+
+    @ViewBuilder
+    private func labelPreview(_ mode: String) -> some View {
+        switch mode {
+        case "bar":
+            iconRow(.bar)
+        case "bar_number":
+            labeledRow(.bar)
+        case "ring_only":
+            iconRow(.ring)
+        case "ring":
+            labeledRow(.ring)
+        default:
+            Text(rendered)
+                .font(.system(size: 11.5, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 150)
+        }
+    }
+
+    private func iconRow(_ style: MenuBarIcon.Style) -> some View {
+        HStack(spacing: 4) {
+            ForEach(metrics) { metric in
+                Image(nsImage: MenuBarIcon.make(
+                    style: style,
+                    percent: metric.percent,
+                    warnAt: settings.warnThreshold
+                ))
+            }
+        }
+    }
+
+    private func labeledRow(_ style: MenuBarIcon.Style) -> some View {
+        HStack(spacing: 7) {
+            ForEach(metrics) { metric in
+                HStack(spacing: 4) {
+                    Image(nsImage: MenuBarIcon.make(
+                        style: style,
+                        percent: metric.percent,
+                        warnAt: settings.warnThreshold
+                    ))
+                    if let p = metric.percent {
+                        Text("\(p)%")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(QuotaStyle.color(for: p, warnAt: settings.warnThreshold))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 展示内容（可多选）
+
+    private var metricPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("展示内容")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("可多选，多项时并排显示")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if settings.menuBarMetrics != AppDefaults.menuBarMetrics {
+                    Button("恢复默认") {
+                        settings.menuBarMetrics = AppDefaults.menuBarMetrics
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            FlowLayout(spacing: 6) {
+                ForEach(MetricResolver.options(), id: \.key) { option in
+                    let isOn = settings.menuBarMetrics.contains(option.key)
+                    let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
+                    Button {
+                        toggleMetric(option.key)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(option.title)
+                                .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                        }
+                        .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+                        .opacity(isLocked ? 0.45 : 1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(
+                                isOn ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05)
+                            )
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                isOn ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.12),
+                                lineWidth: 0.5
+                            )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLocked)
+                    .help(option.hint)
+                }
+            }
+
+            if settings.menuBarMetrics.count >= Self.maxMetrics {
+                Text("已选 \(settings.menuBarMetrics.count) 项（上限），菜单栏会并排显示 \(settings.menuBarMetrics.count) 个图标。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if settings.menuBarMetrics.count > 1 {
+                Text("已选 \(settings.menuBarMetrics.count) 项，菜单栏会并排显示 \(settings.menuBarMetrics.count) 个图标。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(11)
+        .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+    }
+
+    /// 最多同时展示的项数，避免菜单栏被撑得过宽
+    private static let maxMetrics = 4
+
+    private func toggleMetric(_ key: String) {
+        var list = settings.menuBarMetrics
+        if let index = list.firstIndex(of: key) {
+            // 至少保留一项
+            if list.count > 1 {
+                list.remove(at: index)
+            }
+        } else {
+            guard list.count < Self.maxMetrics else { return }
+            list.append(key)
+        }
+        settings.menuBarMetrics = list
+    }
+
+    // MARK: - 文本模板编辑器
+
+    private var templateEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("文本模板")
+                .font(.system(size: 12, weight: .semibold))
+
+            TextField(
+                "",
+                text: $settings.customTemplate,
+                prompt: Text("例如：\(AppDefaults.customTemplate)")
+            )
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12, design: .monospaced))
+            .multilineTextAlignment(.leading)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+
+            HStack(spacing: 8) {
+                Text("实际效果")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(rendered)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(.regularMaterial))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("预设")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                FlowLayout(spacing: 6) {
+                    ForEach(presets, id: \.name) { preset in
+                        Button {
+                            settings.customTemplate = preset.template
+                        } label: {
+                            Text(preset.name)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                        .help(preset.hint)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("点击插入变量")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                FlowLayout(spacing: 6) {
+                    ForEach(LabelFormatter.variables(for: service.models), id: \.token) { item in
+                        Button {
+                            settings.customTemplate += item.token
+                        } label: {
+                            Text(item.token)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(Color.accentColor.opacity(0.10)))
+                                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.30), lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                        .help(item.hint)
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+    }
+
+    // MARK: - 预警阈值
+
+    private var thresholdBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Stepper(value: $settings.warnThreshold, in: 0...90, step: 5) {
+                Text("低额度预警阈值：\(settings.warnThreshold)%")
+            }
+            Text("余量低于阈值时：进度条 / 圆环变红、文字模式前加 ⚠️。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 14) {
+                legendDot(color: QuotaStyle.healthy, text: "充足 >50%")
+                legendDot(color: QuotaStyle.warning, text: "偏低 21–50%")
+                legendDot(color: QuotaStyle.critical, text: "紧张 ≤\(settings.warnThreshold)%")
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    // MARK: - 辅助
+
+    private var launchBinding: Binding<Bool> {
+        Binding(
+            get: { settings.launchAtLogin },
+            set: { settings.applyLaunchAtLogin($0) }
+        )
+    }
+
+    private var metrics: [MenuBarMetric] {
+        MetricResolver.resolve(keys: settings.menuBarMetrics, models: service.models)
+    }
+
+    private var rendered: String {
+        LabelFormatter.render(template: settings.customTemplate, models: service.models)
+    }
+
+    private func legendDot(color: Color, text: String) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(text)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func formatSeconds(_ s: Int) -> String {
+        if s < 60 { return "\(s) 秒" }
+        let m = s / 60
+        let r = s % 60
+        return r == 0 ? "\(m) 分钟" : "\(m) 分钟 \(r) 秒"
+    }
+}
+
+// MARK: - 菜单栏样式选择行
+
+private struct LabelStyleRow<Preview: View>: View {
+    let title: String
+    let subtitle: String
+    let isSelected: Bool
+    let action: () -> Void
+    private let preview: () -> Preview
+
+    init(
+        title: String,
+        subtitle: String,
+        isSelected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder preview: @escaping () -> Preview
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.isSelected = isSelected
+        self.action = action
+        self.preview = preview
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 10) {
+                    // 模拟菜单栏的预览胶囊（独占一行，多项也不会被挤换行）
+                    HStack(spacing: 5) {
+                        preview()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .frame(minWidth: 78, minHeight: 26, alignment: .leading)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(.regularMaterial))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.4))
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.10) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.10),
+                        lineWidth: isSelected ? 1 : 0.5
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 简易流式布局（自动换行的小组件容器）
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 400
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for sub in subviews {
+            let size = sub.sizeThatFits(.unspecified)
+            if x + size.width > width, x > 0 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for sub in subviews {
+            let size = sub.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            sub.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
