@@ -23,7 +23,8 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("菜单栏显示") {
+            // 1. 长什么样
+            Section("菜单栏样式") {
                 VStack(spacing: 6) {
                     ForEach(styleOptions, id: \.id) { option in
                         LabelStyleRow(
@@ -37,16 +38,28 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
 
+            // 2. 显示哪些数据（图标模式选指标 / 文字模式写模板）
+            Section("菜单栏展示内容") {
                 if settings.labelMode == "text" {
                     templateEditor
                 } else {
                     metricPicker
                 }
+            }
 
+            // 3. 面板（点开菜单栏图标后的窗口）里每个模型显示哪些周期
+            Section("面板展示周期") {
+                panelPeriodBlock
+            }
+
+            // 4. 预警
+            Section("低额度预警") {
                 thresholdBlock
             }
 
+            // 5. 数据刷新
             Section("刷新") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("自动刷新间隔：\(Self.formatSeconds(settings.refreshSeconds))")
@@ -85,6 +98,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            // 6. 数据来源
             Section("mmx 命令") {
                 TextField("自定义 mmx 路径（留空自动探测）", text: $settings.mmxPathOverride)
                     .textFieldStyle(.roundedBorder)
@@ -99,13 +113,14 @@ struct SettingsView: View {
                 }
             }
 
-            Section("其他") {
+            // 7. 系统相关
+            Section("通用") {
                 Toggle("开机自动启动", isOn: launchBinding)
 
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("恢复默认设置")
-                        Text("把菜单栏样式、展示内容、文字模板、刷新间隔与预警阈值恢复为默认值；mmx 路径与开机自启保持不变。")
+                        Text("把菜单栏样式、展示内容、面板周期、文字模板、刷新间隔与预警阈值恢复为默认值；mmx 路径与开机自启保持不变。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -119,7 +134,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 760)
+        .frame(width: 480, height: 820)
     }
 
     // MARK: - 菜单栏样式预览（与真实菜单栏一致）
@@ -345,6 +360,121 @@ struct SettingsView: View {
         }
         .padding(11)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+    }
+
+    // MARK: - 面板展示周期（按模型勾选）
+
+    private var panelPeriodBlock: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Text("点击菜单栏图标后，面板里每个模型显示哪些周期。每个模型至少保留一项。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if settings.panelPeriods != AppDefaults.panelPeriods {
+                    Button("恢复默认") {
+                        settings.panelPeriods = AppDefaults.panelPeriods
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+                GridRow {
+                    Text("模型")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 92, alignment: .leading)
+                    ForEach(QuotaPeriod.allCases) { period in
+                        Text(period.title)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 108, alignment: .leading)
+                    }
+                }
+
+                Divider()
+                    .gridCellUnsizedAxes(.horizontal)
+
+                ForEach(modelOptions, id: \.name) { item in
+                    GridRow {
+                        HStack(spacing: 6) {
+                            Image(systemName: QuotaStyle.symbol(for: item.name))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 16, height: 16)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                        .fill(QuotaStyle.tint(for: item.name))
+                                )
+                            Text(item.display)
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .frame(width: 92, alignment: .leading)
+
+                        ForEach(QuotaPeriod.allCases) { period in
+                            periodCell(model: item.name, display: item.display, period: period)
+                                .frame(width: 108, alignment: .leading)
+                        }
+                    }
+                }
+            }
+
+            if !noDataNotes.isEmpty {
+                Text(noDataNotes.joined(separator: "；") + "——套餐里没有该周期额度，面板会自动跳过。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// 设置里要列出的模型：已知 4 个 + 数据里出现的未知模型
+    private var modelOptions: [(name: String, display: String)] {
+        MetricResolver.modelOptions(including: service.models)
+    }
+
+    /// 当前套餐里「无数据」的周期说明
+    private var noDataNotes: [String] {
+        service.models.flatMap { m in
+            QuotaPeriod.allCases
+                .filter { !m.hasData($0) }
+                .map { "\(m.displayName) · \($0.title)" }
+        }
+    }
+
+    private func periodCell(model: String, display: String, period: QuotaPeriod) -> some View {
+        let selected = settings.periods(for: model)
+        let isOn = selected.contains(period)
+        // 最后一个周期不允许取消
+        let isLocked = isOn && selected.count <= 1
+        let hasData = service.models.first { $0.modelName == model }?.hasData(period) ?? true
+
+        return Button {
+            settings.togglePanelPeriod(model: model, period: period)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(period.shortTitle)
+                    .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
+                if !hasData {
+                    Text("无数据")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+            .opacity(isLocked ? 0.6 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isLocked)
+        .help(isLocked
+              ? "\(display)至少要保留一个周期"
+              : "\(display) · \(period.title)")
     }
 
     // MARK: - 预警阈值

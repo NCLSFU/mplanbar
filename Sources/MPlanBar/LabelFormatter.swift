@@ -37,12 +37,13 @@ enum LabelFormatter {
         var list: [(String, String)] = []
         for item in knownModels {
             let m = models.first { $0.modelName == item.name }
-            let interval = m.map { "\($0.intervalRemainingPercent)%" } ?? "--"
-            let weekly = m.map { "\($0.weeklyRemainingPercent)%" } ?? "--"
-            list.append(("{\(item.display)·窗口}",
-                         "\(item.display) · 5 小时窗口剩余（当前 \(interval)）"))
-            list.append(("{\(item.display)·本周}",
-                         "\(item.display) · 本周额度剩余（当前 \(weekly)）"))
+            for period in QuotaPeriod.allCases {
+                let current = m.flatMap { $0.hasData(period) ? "\($0.remainingPercent(period))%" : nil } ?? "--"
+                list.append((
+                    "{\(item.display)·\(period.shortTitle)}",
+                    "\(item.display) · \(period.title)剩余（当前 \(current)）"
+                ))
+            }
         }
         let minText = minPercent(models).map { "\($0)%" } ?? "--"
         list.append(("{最低}", "所有额度中最低的一项（当前 \(minText)）"))
@@ -60,20 +61,21 @@ enum LabelFormatter {
 
         for item in knownModels {
             let m = models.first { $0.modelName == item.name }
-            let interval = m.map { "\($0.intervalRemainingPercent)" } ?? "--"
-            let weekly = m.map { "\($0.weeklyRemainingPercent)" } ?? "--"
-            tokens["{\(item.display)·窗口}"] = interval
-            tokens["{\(item.display)·本周}"] = weekly
-            tokens["{\(item.name)_interval}"] = interval
-            tokens["{\(item.name)_weekly}"] = weekly
+            for period in QuotaPeriod.allCases {
+                // 该周期无额度时渲染成 --，避免出现误导性的 0
+                let value = m.flatMap { $0.hasData(period) ? "\($0.remainingPercent(period))" : nil } ?? "--"
+                tokens["{\(item.display)·\(period.shortTitle)}"] = value
+                tokens["{\(item.name)_\(period.rawValue)}"] = value
+            }
         }
 
         // 未在已知列表里的模型，按展示名 / 原始名都能引用
         for m in models where !knownModels.contains(where: { $0.name == m.modelName }) {
-            tokens["{\(m.displayName)·窗口}"] = "\(m.intervalRemainingPercent)"
-            tokens["{\(m.displayName)·本周}"] = "\(m.weeklyRemainingPercent)"
-            tokens["{\(m.modelName)_interval}"] = "\(m.intervalRemainingPercent)"
-            tokens["{\(m.modelName)_weekly}"] = "\(m.weeklyRemainingPercent)"
+            for period in QuotaPeriod.allCases {
+                let value = m.hasData(period) ? "\(m.remainingPercent(period))" : "--"
+                tokens["{\(m.displayName)·\(period.shortTitle)}"] = value
+                tokens["{\(m.modelName)_\(period.rawValue)}"] = value
+            }
         }
 
         // 长变量优先替换，避免短变量截断长变量
@@ -83,8 +85,13 @@ enum LabelFormatter {
         return out
     }
 
+    /// 所有「有数据」的周期里最低的剩余百分比；完全没有数据时返回 nil
     static func minPercent(_ models: [ModelRemain]) -> Int? {
-        let pcts = models.flatMap { [$0.intervalRemainingPercent, $0.weeklyRemainingPercent] }
+        let pcts = models.flatMap { m in
+            QuotaPeriod.allCases
+                .filter { m.hasData($0) }
+                .map { m.remainingPercent($0) }
+        }
         return pcts.min()
     }
 }

@@ -15,6 +15,20 @@ enum AppDefaults {
     /// 菜单栏展示内容（可多选，key 见 `MetricResolver.options()`）
     static let menuBarMetrics = ["interval_min"]
 
+    /// 面板展示周期：模型名 → 要显示的周期（`QuotaPeriod.rawValue`）
+    ///
+    /// 视频默认只显示 5 小时窗口（本周额度对视频意义不大）；
+    /// 未列出的模型（如未来新增）回退到 `defaultPeriods`。
+    static let panelPeriods: [String: [String]] = [
+        "general": ["interval", "weekly"],
+        "video": ["interval"],
+        "image": ["interval", "weekly"],
+        "audio": ["interval", "weekly"]
+    ]
+
+    /// 未知模型的默认周期：两个周期都显示
+    static let defaultPeriods = ["interval", "weekly"]
+
     /// 文字模板
     static let customTemplate = "G{通用·窗口}% V{视频·窗口}%"
 

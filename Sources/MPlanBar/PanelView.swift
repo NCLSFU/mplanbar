@@ -18,10 +18,19 @@ struct PanelView: View {
                 if service.error == nil {
                     EmptyStateView(isRefreshing: service.isRefreshing)
                 }
+            } else if visibleRows.isEmpty {
+                EmptyStateView(isRefreshing: false, message: "没有可显示的额度周期")
             } else {
-                SummaryCard(models: service.models, warnAt: settings.warnThreshold)
+                SummaryCard(rows: visibleRows, warnAt: settings.warnThreshold)
                 ForEach(service.models) { model in
-                    ModelCard(model: model, warnAt: settings.warnThreshold)
+                    let periods = visiblePeriods(for: model)
+                    if !periods.isEmpty {
+                        ModelCard(
+                            model: model,
+                            periods: periods,
+                            warnAt: settings.warnThreshold
+                        )
+                    }
                 }
             }
 
@@ -35,6 +44,18 @@ struct PanelView: View {
     }
 
     // MARK: - 头部
+
+    /// 某个模型在面板里实际要显示的周期：设置里勾选的 ∩ 有真实数据的
+    private func visiblePeriods(for model: ModelRemain) -> [QuotaPeriod] {
+        settings.periods(for: model.modelName).filter { model.hasData($0) }
+    }
+
+    /// 面板里实际可见的「模型 × 周期」行，供最低余量汇总使用
+    private var visibleRows: [VisibleRow] {
+        service.models.flatMap { model in
+            visiblePeriods(for: model).map { VisibleRow(model: model, period: $0) }
+        }
+    }
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -119,23 +140,24 @@ private struct RefreshButton: View {
     }
 }
 
+// MARK: - 面板里实际可见的一行（模型 × 周期）
+
+struct VisibleRow: Identifiable {
+    let model: ModelRemain
+    let period: QuotaPeriod
+
+    var id: String { "\(model.modelName):\(period.rawValue)" }
+    var percent: Int { model.remainingPercent(period) }
+}
+
 // MARK: - 总览卡片（最低余量）
 
 private struct SummaryCard: View {
-    let models: [ModelRemain]
+    let rows: [VisibleRow]
     var warnAt: Int = 20
 
-    private var lowest: (model: ModelRemain, title: String, percent: Int)? {
-        var best: (ModelRemain, String, Int)?
-        for m in models {
-            if best == nil || m.intervalRemainingPercent < best!.2 {
-                best = (m, "5 小时窗口", m.intervalRemainingPercent)
-            }
-            if best == nil || m.weeklyRemainingPercent < best!.2 {
-                best = (m, "本周额度", m.weeklyRemainingPercent)
-            }
-        }
-        return best.map { (model: $0.0, title: $0.1, percent: $0.2) }
+    private var lowest: VisibleRow? {
+        rows.min { $0.percent < $1.percent }
     }
 
     var body: some View {
@@ -164,7 +186,7 @@ private struct SummaryCard: View {
                     Text("最低余量")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                    Text("\(item.model.displayName) · \(item.title)")
+                    Text("\(item.model.displayName) · \(item.period.title)")
                         .font(.system(size: 13, weight: .semibold))
                     HStack(spacing: 4) {
                         Circle()
@@ -188,6 +210,8 @@ private struct SummaryCard: View {
 
 struct ModelCard: View {
     let model: ModelRemain
+    /// 要显示的周期（已按设置与数据可用性过滤）
+    var periods: [QuotaPeriod] = QuotaPeriod.allCases
     var warnAt: Int = 20
 
     var body: some View {
@@ -226,22 +250,16 @@ struct ModelCard: View {
                 Spacer()
             }
 
-            MetricRow(
-                title: "5 小时窗口",
-                percent: model.intervalRemainingPercent,
-                resetAt: model.intervalEndTime,
-                used: model.intervalUsed,
-                total: model.intervalTotal,
-                warnAt: warnAt
-            )
-            MetricRow(
-                title: "本周额度",
-                percent: model.weeklyRemainingPercent,
-                resetAt: model.weeklyEndTime,
-                used: model.weeklyUsed,
-                total: model.weeklyTotal,
-                warnAt: warnAt
-            )
+            ForEach(periods) { period in
+                MetricRow(
+                    title: period.title,
+                    percent: model.remainingPercent(period),
+                    resetAt: model.endTime(period),
+                    used: model.used(period),
+                    total: model.total(period),
+                    warnAt: warnAt
+                )
+            }
         }
         .padding(12)
         .background(QuotaStyle.cardBackground())
@@ -359,17 +377,18 @@ private struct ErrorBanner: View {
 
 private struct EmptyStateView: View {
     let isRefreshing: Bool
+    var message: String?
 
     var body: some View {
         VStack(spacing: 7) {
             if isRefreshing {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "tray")
+                Image(systemName: message == nil ? "tray" : "eye.slash")
                     .font(.system(size: 20, weight: .light))
                     .foregroundStyle(.tertiary)
             }
-            Text(isRefreshing ? "正在获取额度…" : "暂无数据")
+            Text(isRefreshing ? "正在获取额度…" : (message ?? "暂无数据"))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }

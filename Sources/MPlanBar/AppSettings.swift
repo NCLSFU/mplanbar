@@ -17,6 +17,10 @@ final class AppSettings: ObservableObject {
     @Published var menuBarMetrics: [String] {
         didSet { UserDefaults.standard.set(menuBarMetrics, forKey: "menuBarMetrics") }
     }
+    /// 面板里每个模型显示哪些周期（模型名 → QuotaPeriod.rawValue 列表）
+    @Published var panelPeriods: [String: [String]] {
+        didSet { UserDefaults.standard.set(panelPeriods, forKey: "panelPeriods") }
+    }
     @Published var customTemplate: String {
         didSet { UserDefaults.standard.set(customTemplate, forKey: "customTemplate") }
     }
@@ -36,6 +40,7 @@ final class AppSettings: ObservableObject {
             "refreshSeconds": AppDefaults.refreshSeconds,
             "labelMode": AppDefaults.labelMode,
             "menuBarMetrics": AppDefaults.menuBarMetrics,
+            "panelPeriods": AppDefaults.panelPeriods,
             "customTemplate": AppDefaults.customTemplate,
             "warnThreshold": AppDefaults.warnThreshold,
             "mmxPathOverride": AppDefaults.mmxPathOverride,
@@ -54,6 +59,17 @@ final class AppSettings: ObservableObject {
         let stored = (d.array(forKey: "menuBarMetrics") as? [String]) ?? AppDefaults.menuBarMetrics
         let cleaned = stored.filter { validKeys.contains($0) }
         menuBarMetrics = cleaned.isEmpty ? AppDefaults.menuBarMetrics : cleaned
+
+        // 面板周期：过滤非法值、去重、按固定顺序排列；被清空的模型回退到默认值
+        let storedPeriods = (d.dictionary(forKey: "panelPeriods") as? [String: [String]]) ?? [:]
+        var normalized: [String: [String]] = [:]
+        for (model, raw) in storedPeriods {
+            let picked = QuotaPeriod.allCases
+                .filter { raw.contains($0.rawValue) }
+                .map(\.rawValue)
+            normalized[model] = picked.isEmpty ? Self.fallbackPeriods(for: model) : picked
+        }
+        panelPeriods = normalized
 
         // 迁移旧版英文模板变量 → 中文变量，并写回
         let rawTemplate = d.string(forKey: "customTemplate") ?? AppDefaults.customTemplate
@@ -78,12 +94,40 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// 某个模型的默认周期（未知模型两个周期都显示）
+    private static func fallbackPeriods(for model: String) -> [String] {
+        AppDefaults.panelPeriods[model] ?? AppDefaults.defaultPeriods
+    }
+
+    // MARK: - 面板周期
+
+    /// 某个模型当前勾选的周期（顺序固定：窗口 → 本周）
+    func periods(for model: String) -> [QuotaPeriod] {
+        let raw = panelPeriods[model] ?? Self.fallbackPeriods(for: model)
+        return QuotaPeriod.allCases.filter { raw.contains($0.rawValue) }
+    }
+
+    /// 勾选 / 取消某个模型的某个周期。每个模型至少保留一个周期。
+    func togglePanelPeriod(model: String, period: QuotaPeriod) {
+        var current = periods(for: model)
+        if let index = current.firstIndex(of: period) {
+            guard current.count > 1 else { return }
+            current.remove(at: index)
+        } else {
+            current = QuotaPeriod.allCases.filter { current.contains($0) || $0 == period }
+        }
+        var next = panelPeriods
+        next[model] = current.map(\.rawValue)
+        panelPeriods = next
+    }
+
     /// 恢复默认设置。
     /// 保留 mmx 路径与开机自启这两项机器相关配置，避免误删用户环境里的设置。
     func resetToDefaults() {
         refreshSeconds = AppDefaults.refreshSeconds
         labelMode = AppDefaults.labelMode
         menuBarMetrics = AppDefaults.menuBarMetrics
+        panelPeriods = AppDefaults.panelPeriods
         customTemplate = AppDefaults.customTemplate
         warnThreshold = AppDefaults.warnThreshold
     }

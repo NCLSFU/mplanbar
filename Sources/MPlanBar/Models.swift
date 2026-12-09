@@ -1,5 +1,29 @@
 import Foundation
 
+/// 额度周期：5 小时窗口 / 本周
+enum QuotaPeriod: String, CaseIterable, Identifiable {
+    case interval
+    case weekly
+
+    var id: String { rawValue }
+
+    /// 面板里的完整标题
+    var title: String {
+        switch self {
+        case .interval: return "5 小时窗口"
+        case .weekly: return "本周额度"
+        }
+    }
+
+    /// 设置里的紧凑标题
+    var shortTitle: String {
+        switch self {
+        case .interval: return "窗口"
+        case .weekly: return "本周"
+        }
+    }
+}
+
 /// mmx quota 返回的数据模型
 struct QuotaResponse: Codable {
     var modelRemains: [ModelRemain]?
@@ -57,5 +81,37 @@ struct ModelRemain: Codable, Identifiable {
         case "audio": return "语音"
         default: return modelName
         }
+    }
+
+    // MARK: - 按周期取值
+
+    func remainingPercent(_ period: QuotaPeriod) -> Int {
+        period == .weekly ? weeklyRemainingPercent : intervalRemainingPercent
+    }
+
+    func used(_ period: QuotaPeriod) -> Int? {
+        period == .weekly ? weeklyUsed : intervalUsed
+    }
+
+    func total(_ period: QuotaPeriod) -> Int? {
+        period == .weekly ? weeklyTotal : intervalTotal
+    }
+
+    func endTime(_ period: QuotaPeriod) -> Double? {
+        period == .weekly ? weeklyEndTime : intervalEndTime
+    }
+
+    /// 该周期是否有真实额度数据。
+    ///
+    /// mmx 对「套餐里根本没有该周期额度」的情况会返回 total / used 均为 0 且百分比为 0
+    /// （例如 general 的 5 小时窗口）。此时若照常显示会得到一个误导性的 0%，
+    /// 还会把「最低余量」拉成 0 并触发误报警，所以统一视为「无数据」。
+    ///
+    /// 注意：weekly 可能 total / used 都为 0 但百分比有意义（如 general 的 86%），
+    /// 因此不能只看 total，只有三者全为 0 才判定为无数据。
+    func hasData(_ period: QuotaPeriod) -> Bool {
+        (total(period) ?? 0) > 0
+            || (used(period) ?? 0) > 0
+            || remainingPercent(period) > 0
     }
 }
