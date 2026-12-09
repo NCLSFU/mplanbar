@@ -58,15 +58,15 @@ enum MetricResolver {
             .map { MenuBarMetric(key: $0.key, title: $0.title, percent: percent(for: $0.key, models: models)) }
     }
 
-    /// 某个 key 对应的百分比；数据缺失或该周期无额度时返回 nil（图标显示空轨道）
+    /// 某个 key 对应的百分比；数据缺失或套餐不含该周期限额（status = 3）时返回 nil（图标显示空轨道）
     static func percent(for key: String, models: [ModelRemain]) -> Int? {
         switch key {
         case "min":
             return LabelFormatter.minPercent(models)
         case "interval_min":
-            return models.filter { $0.hasData(.interval) }.map(\.intervalRemainingPercent).min()
+            return models.filter { $0.isAvailable(.interval) }.map(\.intervalRemainingPercent).min()
         case "weekly_min":
-            return models.filter { $0.hasData(.weekly) }.map(\.weeklyRemainingPercent).min()
+            return models.filter { $0.isAvailable(.weekly) }.map(\.weeklyRemainingPercent).min()
         default:
             let parts = key.split(separator: ":")
             guard parts.count == 3, parts[0] == "model",
@@ -74,7 +74,7 @@ enum MetricResolver {
                   let period = QuotaPeriod(rawValue: String(parts[2])) else {
                 return nil
             }
-            guard m.hasData(period) else { return nil }
+            guard m.isAvailable(period) else { return nil }
             return m.remainingPercent(period)
         }
     }

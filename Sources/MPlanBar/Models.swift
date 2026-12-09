@@ -24,6 +24,18 @@ enum QuotaPeriod: String, CaseIterable, Identifiable {
     }
 }
 
+/// 接口返回的周期状态（`current_interval_status` / `current_weekly_status`）
+///
+/// 语义来自实测抓包（CC Switch #8123）与 mmx CLI 源码：
+/// - 1：额度正常
+/// - 2：额度已耗尽，窗口仍在计时，remaining_percent 为 0
+/// - 3：套餐无此限额 / 无限（remaining_percent 恒为 100）
+enum QuotaStatus: Int {
+    case active = 1
+    case exhausted = 2
+    case inactive = 3
+}
+
 /// mmx quota 返回的数据模型
 struct QuotaResponse: Codable {
     var modelRemains: [ModelRemain]?
@@ -53,11 +65,13 @@ struct ModelRemain: Codable, Identifiable {
     var intervalUsed: Int?
     var intervalRemainingPercent: Int
     var intervalEndTime: Double?
+    var intervalStatus: Int?
     var weeklyTotal: Int?
     var weeklyUsed: Int?
     var weeklyRemainingPercent: Int
     var weeklyEndTime: Double?
     var weeklyBoostPermille: Int?
+    var weeklyStatus: Int?
 
     enum CodingKeys: String, CodingKey {
         case modelName = "model_name"
@@ -65,11 +79,13 @@ struct ModelRemain: Codable, Identifiable {
         case intervalUsed = "current_interval_usage_count"
         case intervalRemainingPercent = "current_interval_remaining_percent"
         case intervalEndTime = "end_time"
+        case intervalStatus = "current_interval_status"
         case weeklyTotal = "current_weekly_total_count"
         case weeklyUsed = "current_weekly_usage_count"
         case weeklyRemainingPercent = "current_weekly_remaining_percent"
         case weeklyEndTime = "weekly_end_time"
         case weeklyBoostPermille = "weekly_boost_permille"
+        case weeklyStatus = "current_weekly_status"
     }
 
     /// 面板里展示的友好名称
@@ -101,17 +117,32 @@ struct ModelRemain: Codable, Identifiable {
         period == .weekly ? weeklyEndTime : intervalEndTime
     }
 
-    /// 该周期是否有真实额度数据。
+    /// 接口返回的周期状态码
+    func status(_ period: QuotaPeriod) -> QuotaStatus? {
+        let raw = period == .weekly ? weeklyStatus : intervalStatus
+        return raw.flatMap(QuotaStatus.init(rawValue:))
+    }
+
+    /// 该周期在当前套餐里是否存在限额。
     ///
-    /// mmx 对「套餐里根本没有该周期额度」的情况会返回 total / used 均为 0 且百分比为 0
-    /// （例如 general 的 5 小时窗口）。此时若照常显示会得到一个误导性的 0%，
-    /// 还会把「最低余量」拉成 0 并触发误报警，所以统一视为「无数据」。
+    /// 判定依据是接口的 `current_*_status`：
+    /// - 1 = 额度正常；2 = **额度已耗尽（窗口仍在计时，remaining_percent = 0）** → 都要显示
+    /// - 3 = 套餐无此限额 / 无限 → 不显示
     ///
-    /// 注意：weekly 可能 total / used 都为 0 但百分比有意义（如 general 的 86%），
-    /// 因此不能只看 total，只有三者全为 0 才判定为无数据。
-    func hasData(_ period: QuotaPeriod) -> Bool {
-        (total(period) ?? 0) > 0
+    /// 早期版本曾用「total / used / percent 全为 0」来猜「无额度」，那是错的：
+    /// 通用模型按 token 计费、不走次数制，用尽时 total / used 同样是 0，
+    /// 会把真实的「已用完」误判成「没有这项额度」。现仅在接口没给 status 时才退回该启发式。
+    func isAvailable(_ period: QuotaPeriod) -> Bool {
+        if let status = status(period) {
+            return status != .inactive
+        }
+        return (total(period) ?? 0) > 0
             || (used(period) ?? 0) > 0
             || remainingPercent(period) > 0
+    }
+
+    /// 该周期额度是否已耗尽（status = 2）
+    func isExhausted(_ period: QuotaPeriod) -> Bool {
+        status(period) == .exhausted
     }
 }

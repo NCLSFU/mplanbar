@@ -423,7 +423,7 @@ struct SettingsView: View {
             }
 
             if !noDataNotes.isEmpty {
-                Text(noDataNotes.joined(separator: "；") + "——套餐里没有该周期额度，面板会自动跳过。")
+                Text(noDataNotes.joined(separator: "；") + "——当前套餐不含该周期限额，面板会自动跳过。")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -436,11 +436,11 @@ struct SettingsView: View {
         MetricResolver.modelOptions(including: service.models)
     }
 
-    /// 当前套餐里「无数据」的周期说明
+    /// 当前套餐里「无此限额」的周期说明
     private var noDataNotes: [String] {
         service.models.flatMap { m in
             QuotaPeriod.allCases
-                .filter { !m.hasData($0) }
+                .filter { !m.isAvailable($0) }
                 .map { "\(m.displayName) · \($0.title)" }
         }
     }
@@ -450,7 +450,9 @@ struct SettingsView: View {
         let isOn = selected.contains(period)
         // 最后一个周期不允许取消
         let isLocked = isOn && selected.count <= 1
-        let hasData = service.models.first { $0.modelName == model }?.hasData(period) ?? true
+        let current = service.models.first { $0.modelName == model }
+        let available = current?.isAvailable(period) ?? true
+        let exhausted = current?.isExhausted(period) ?? false
 
         return Button {
             settings.togglePanelPeriod(model: model, period: period)
@@ -460,10 +462,14 @@ struct SettingsView: View {
                     .font(.system(size: 12, weight: .semibold))
                 Text(period.shortTitle)
                     .font(.system(size: 11.5, weight: isOn ? .semibold : .regular))
-                if !hasData {
-                    Text("无数据")
+                if !available {
+                    Text("无此限额")
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
+                } else if exhausted {
+                    Text("已用尽")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(QuotaStyle.critical)
                 }
             }
             .foregroundStyle(isOn ? Color.accentColor : Color.secondary)

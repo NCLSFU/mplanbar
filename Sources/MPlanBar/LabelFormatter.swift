@@ -38,7 +38,7 @@ enum LabelFormatter {
         for item in knownModels {
             let m = models.first { $0.modelName == item.name }
             for period in QuotaPeriod.allCases {
-                let current = m.flatMap { $0.hasData(period) ? "\($0.remainingPercent(period))%" : nil } ?? "--"
+                let current = m.flatMap { $0.isAvailable(period) ? "\($0.remainingPercent(period))%" : nil } ?? "--"
                 list.append((
                     "{\(item.display)·\(period.shortTitle)}",
                     "\(item.display) · \(period.title)剩余（当前 \(current)）"
@@ -62,8 +62,8 @@ enum LabelFormatter {
         for item in knownModels {
             let m = models.first { $0.modelName == item.name }
             for period in QuotaPeriod.allCases {
-                // 该周期无额度时渲染成 --，避免出现误导性的 0
-                let value = m.flatMap { $0.hasData(period) ? "\($0.remainingPercent(period))" : nil } ?? "--"
+                // 套餐不含该周期限额（status = 3）时渲染成 --；已用尽仍照常渲染 0
+                let value = m.flatMap { $0.isAvailable(period) ? "\($0.remainingPercent(period))" : nil } ?? "--"
                 tokens["{\(item.display)·\(period.shortTitle)}"] = value
                 tokens["{\(item.name)_\(period.rawValue)}"] = value
             }
@@ -72,7 +72,7 @@ enum LabelFormatter {
         // 未在已知列表里的模型，按展示名 / 原始名都能引用
         for m in models where !knownModels.contains(where: { $0.name == m.modelName }) {
             for period in QuotaPeriod.allCases {
-                let value = m.hasData(period) ? "\(m.remainingPercent(period))" : "--"
+                let value = m.isAvailable(period) ? "\(m.remainingPercent(period))" : "--"
                 tokens["{\(m.displayName)·\(period.shortTitle)}"] = value
                 tokens["{\(m.modelName)_\(period.rawValue)}"] = value
             }
@@ -89,7 +89,7 @@ enum LabelFormatter {
     static func minPercent(_ models: [ModelRemain]) -> Int? {
         let pcts = models.flatMap { m in
             QuotaPeriod.allCases
-                .filter { m.hasData($0) }
+                .filter { m.isAvailable($0) }
                 .map { m.remainingPercent($0) }
         }
         return pcts.min()

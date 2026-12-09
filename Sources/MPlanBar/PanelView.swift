@@ -47,7 +47,7 @@ struct PanelView: View {
 
     /// 某个模型在面板里实际要显示的周期：设置里勾选的 ∩ 有真实数据的
     private func visiblePeriods(for model: ModelRemain) -> [QuotaPeriod] {
-        settings.periods(for: model.modelName).filter { model.hasData($0) }
+        settings.periods(for: model.modelName).filter { model.isAvailable($0) }
     }
 
     /// 面板里实际可见的「模型 × 周期」行，供最低余量汇总使用
@@ -257,6 +257,7 @@ struct ModelCard: View {
                     resetAt: model.endTime(period),
                     used: model.used(period),
                     total: model.total(period),
+                    isExhausted: model.isExhausted(period),
                     warnAt: warnAt
                 )
             }
@@ -274,6 +275,8 @@ struct MetricRow: View {
     let resetAt: Double?
     var used: Int?
     var total: Int?
+    /// 接口状态为 2：额度已耗尽（窗口仍在计时）
+    var isExhausted: Bool = false
     var warnAt: Int = 20
 
     private var color: Color { QuotaStyle.color(for: percent, warnAt: warnAt) }
@@ -289,6 +292,15 @@ struct MetricRow: View {
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
+
+                if isExhausted {
+                    Text("已用尽")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(QuotaStyle.critical)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(QuotaStyle.critical.opacity(0.14), in: Capsule())
+                }
 
                 if let usageText {
                     Text(usageText)
