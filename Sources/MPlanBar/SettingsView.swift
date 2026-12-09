@@ -195,11 +195,11 @@ struct SettingsView: View {
     // MARK: - 展示内容（可多选）
 
     private var metricPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Text("展示内容")
                     .font(.system(size: 12, weight: .semibold))
-                Text("可多选，多项时并排显示")
+                Text("可多选，最多 \(Self.maxMetrics) 项，多项时并排显示")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 Spacer()
@@ -213,38 +213,54 @@ struct SettingsView: View {
                 }
             }
 
-            FlowLayout(spacing: 6) {
-                ForEach(MetricResolver.options(), id: \.key) { option in
-                    let isOn = settings.menuBarMetrics.contains(option.key)
-                    let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
-                    Button {
-                        toggleMetric(option.key)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(option.title)
-                                .font(.system(size: 11, weight: isOn ? .semibold : .regular))
-                        }
-                        .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
-                        .opacity(isLocked ? 0.45 : 1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule().fill(
-                                isOn ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05)
-                            )
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                isOn ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.12),
-                                lineWidth: 0.5
-                            )
-                        )
+            Text("5 小时窗口：每 5 小时重置一次　本周额度：每周重置一次　「最低」：自动取所选范围内余量最少的一项")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // 第一组：汇总（跨模型 / 跨周期自动取最低）
+            VStack(alignment: .leading, spacing: 6) {
+                groupTitle("汇总", "不指定模型，自动取余量最少的一项")
+                FlowLayout(spacing: 6) {
+                    ForEach(MetricResolver.summaryOptions) { option in
+                        metricChip(option)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isLocked)
-                    .help(option.hint)
+                }
+            }
+
+            Divider()
+
+            // 第二组：单个模型 × 周期 矩阵
+            VStack(alignment: .leading, spacing: 6) {
+                groupTitle("单个模型", "精确到某个模型的某个周期，括号内为当前余量")
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+                    GridRow {
+                        Text("模型")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 92, alignment: .leading)
+                        ForEach(QuotaPeriod.allCases) { period in
+                            Text(period.title)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 96, alignment: .leading)
+                        }
+                    }
+
+                    Divider()
+                        .gridCellUnsizedAxes(.horizontal)
+
+                    ForEach(modelOptions, id: \.name) { item in
+                        GridRow {
+                            modelLabel(name: item.name, display: item.display)
+                                .frame(width: 92, alignment: .leading)
+
+                            ForEach(QuotaPeriod.allCases) { period in
+                                metricCheckCell(model: item.name, display: item.display, period: period)
+                                    .frame(width: 96, alignment: .leading)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -260,6 +276,122 @@ struct SettingsView: View {
         }
         .padding(11)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+    }
+
+    private func groupTitle(_ title: String, _ subtitle: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private func modelLabel(name: String, display: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: QuotaStyle.symbol(for: name))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 16, height: 16)
+                .background(
+                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                        .fill(QuotaStyle.tint(for: name))
+                )
+            Text(display)
+                .font(.system(size: 12, weight: .medium))
+        }
+    }
+
+    /// 汇总项的小胶囊
+    private func metricChip(_ option: MetricResolver.MetricOption) -> some View {
+        let isOn = settings.menuBarMetrics.contains(option.key)
+        let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
+        let value = MetricResolver.percent(for: option.key, models: service.models)
+
+        return Button {
+            toggleMetric(option.key)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(option.title)
+                    .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                if let value {
+                    Text("\(value)%")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            isOn
+                            ? QuotaStyle.color(for: value, warnAt: settings.warnThreshold)
+                            : Color.secondary.opacity(0.7)
+                        )
+                }
+            }
+            .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+            .opacity(isLocked ? 0.45 : 1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill(
+                    isOn ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05)
+                )
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    isOn ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.12),
+                    lineWidth: 0.5
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isLocked)
+        .help(option.hint)
+    }
+
+    /// 单个模型 × 周期的勾选格（带当前余量）
+    private func metricCheckCell(model: String, display: String, period: QuotaPeriod) -> some View {
+        let key = MetricResolver.modelMetricKey(model: model, period: period)
+        let isOn = settings.menuBarMetrics.contains(key)
+        let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
+        let current = service.models.first { $0.modelName == model }
+        let available = current?.isAvailable(period) ?? true
+        let value = current?.remainingPercent(period)
+
+        return Button {
+            toggleMetric(key)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+
+                if let value, available {
+                    Text("\(value)%")
+                        .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            isOn
+                            ? QuotaStyle.color(for: value, warnAt: settings.warnThreshold)
+                            : Color.secondary
+                        )
+                    if current?.isExhausted(period) == true {
+                        Text("已用尽")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(QuotaStyle.critical)
+                    }
+                } else {
+                    Text(available ? "暂无数据" : "无此限额")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .opacity(isLocked ? 0.45 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isLocked)
+        .help("\(display) · \(period.title)")
     }
 
     /// 最多同时展示的项数，避免菜单栏被撑得过宽
@@ -400,19 +532,8 @@ struct SettingsView: View {
 
                 ForEach(modelOptions, id: \.name) { item in
                     GridRow {
-                        HStack(spacing: 6) {
-                            Image(systemName: QuotaStyle.symbol(for: item.name))
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 16, height: 16)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                        .fill(QuotaStyle.tint(for: item.name))
-                                )
-                            Text(item.display)
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .frame(width: 92, alignment: .leading)
+                        modelLabel(name: item.name, display: item.display)
+                            .frame(width: 92, alignment: .leading)
 
                         ForEach(QuotaPeriod.allCases) { period in
                             periodCell(model: item.name, display: item.display, period: period)

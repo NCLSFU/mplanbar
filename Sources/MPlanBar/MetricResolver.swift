@@ -11,6 +11,15 @@ struct MenuBarMetric: Identifiable, Equatable {
 
 /// 解析「菜单栏展示内容」选项：支持汇总项与单个模型的单项额度
 enum MetricResolver {
+    /// 一个可勾选的展示项
+    struct MetricOption: Identifiable, Equatable {
+        let key: String
+        let title: String
+        let hint: String
+
+        var id: String { key }
+    }
+
     /// 已知模型（即使当前数据里没有，也保留选项，方便提前勾选）
     static let knownModels: [(name: String, display: String)] = [
         ("general", "通用"),
@@ -28,24 +37,29 @@ enum MetricResolver {
         return list
     }
 
+    /// 汇总项：跨模型 / 跨周期自动取余量最低的一项
+    static let summaryOptions: [MetricOption] = [
+        MetricOption(key: "min", title: "所有额度 · 最低", hint: "所有模型、所有周期里余量最低的一项"),
+        MetricOption(key: "interval_min", title: "5 小时窗口 · 最低", hint: "各模型 5 小时窗口剩余中的最低值"),
+        MetricOption(key: "weekly_min", title: "本周额度 · 最低", hint: "各模型本周额度剩余中的最低值")
+    ]
+
+    /// 单个模型 × 周期 的展示项 key
+    static func modelMetricKey(model: String, period: QuotaPeriod) -> String {
+        "model:\(model):\(period.rawValue)"
+    }
+
     /// 所有可选内容（顺序即菜单栏里的显示顺序）
     static func options() -> [(key: String, title: String, hint: String)] {
-        var list: [(key: String, title: String, hint: String)] = [
-            ("min", "最低余量", "所有额度中最低的一项"),
-            ("interval_min", "窗口 · 最低", "各模型 5 小时窗口剩余中的最低值"),
-            ("weekly_min", "本周 · 最低", "各模型本周额度剩余中的最低值")
-        ]
+        var list = summaryOptions.map { (key: $0.key, title: $0.title, hint: $0.hint) }
         for item in knownModels {
-            list.append((
-                "model:\(item.name):interval",
-                "\(item.display) · 窗口",
-                "\(item.display)的 5 小时窗口剩余"
-            ))
-            list.append((
-                "model:\(item.name):weekly",
-                "\(item.display) · 本周",
-                "\(item.display)的本周额度剩余"
-            ))
+            for period in QuotaPeriod.allCases {
+                list.append((
+                    modelMetricKey(model: item.name, period: period),
+                    "\(item.display) · \(period.shortTitle)",
+                    "\(item.display)的\(period.title)剩余"
+                ))
+            }
         }
         return list
     }
