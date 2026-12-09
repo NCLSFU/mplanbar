@@ -129,7 +129,7 @@ enum MenuBarIcon {
 
     // MARK: - 语义色（与面板保持一致）
 
-    private static func semanticColor(for percent: Int, warnAt: Int) -> NSColor {
+    static func semanticColor(for percent: Int, warnAt: Int) -> NSColor {
         if percent <= warnAt {
             return NSColor(red: 1.00, green: 0.33, blue: 0.30, alpha: 1)
         }

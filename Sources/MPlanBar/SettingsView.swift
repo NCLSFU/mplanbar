@@ -137,58 +137,33 @@ struct SettingsView: View {
         .frame(width: 480, height: 820)
     }
 
-    // MARK: - 菜单栏样式预览（与真实菜单栏一致）
+    // MARK: - 菜单栏样式预览（与真实菜单栏用同一个渲染器）
 
     @ViewBuilder
     private func labelPreview(_ mode: String) -> some View {
+        Image(nsImage: previewImage(mode))
+    }
+
+    private func previewImage(_ mode: String) -> NSImage {
         switch mode {
         case "bar":
-            iconRow(.bar)
+            return MenuBarLabelRenderer.icons(
+                style: .bar, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "bar_number":
-            labeledRow(.bar)
+            return MenuBarLabelRenderer.icons(
+                style: .bar, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "ring_only":
-            iconRow(.ring)
+            return MenuBarLabelRenderer.icons(
+                style: .ring, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "ring":
-            labeledRow(.ring)
+            return MenuBarLabelRenderer.icons(
+                style: .ring, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
+            )
         default:
-            Text(rendered)
-                .font(.system(size: 11.5, weight: .medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 150)
-        }
-    }
-
-    private func iconRow(_ style: MenuBarIcon.Style) -> some View {
-        HStack(spacing: 4) {
-            ForEach(metrics) { metric in
-                Image(nsImage: MenuBarIcon.make(
-                    style: style,
-                    percent: metric.percent,
-                    warnAt: settings.warnThreshold
-                ))
-            }
-        }
-    }
-
-    private func labeledRow(_ style: MenuBarIcon.Style) -> some View {
-        HStack(spacing: 7) {
-            ForEach(metrics) { metric in
-                HStack(spacing: 4) {
-                    Image(nsImage: MenuBarIcon.make(
-                        style: style,
-                        percent: metric.percent,
-                        warnAt: settings.warnThreshold
-                    ))
-                    if let p = metric.percent {
-                        Text("\(p)%")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(QuotaStyle.color(for: p, warnAt: settings.warnThreshold))
-                    }
-                }
-            }
+            return MenuBarLabelRenderer.text(rendered, isWarning: false)
         }
     }
 

@@ -38,57 +38,46 @@ struct StatusBarLabelView: View {
     }
 
     var body: some View {
+        // 整张标签合成一张图片；.id() 让内容变化时强制重建，
+        // 否则状态栏项不会按新宽度重新布局（多选后会只显示一个图标）。
+        Image(nsImage: labelImage)
+            .id(labelKey)
+    }
+
+    private var labelImage: NSImage {
         switch settings.labelMode {
         case "bar":
-            icons(.bar)
+            return MenuBarLabelRenderer.icons(
+                style: .bar, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "bar_number":
-            labeled(.bar)
+            return MenuBarLabelRenderer.icons(
+                style: .bar, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "ring_only":
-            icons(.ring)
+            return MenuBarLabelRenderer.icons(
+                style: .ring, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
+            )
         case "ring":
-            labeled(.ring)
+            return MenuBarLabelRenderer.icons(
+                style: .ring, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
+            )
         default:
-            warningText(LabelFormatter.render(template: settings.customTemplate, models: service.models))
+            return MenuBarLabelRenderer.text(
+                LabelFormatter.render(template: settings.customTemplate, models: service.models),
+                isWarning: isWarning
+            )
         }
     }
 
-    /// 只显示图标，多项时并排
-    private func icons(_ style: MenuBarIcon.Style) -> some View {
-        HStack(spacing: 4) {
-            ForEach(metrics) { metric in
-                Image(nsImage: MenuBarIcon.make(
-                    style: style,
-                    percent: metric.percent,
-                    warnAt: settings.warnThreshold
-                ))
-            }
-        }
-    }
-
-    /// 图标 + 数字，多项时每项各自带数字
-    private func labeled(_ style: MenuBarIcon.Style) -> some View {
-        HStack(spacing: 7) {
-            ForEach(metrics) { metric in
-                HStack(spacing: 4) {
-                    Image(nsImage: MenuBarIcon.make(
-                        style: style,
-                        percent: metric.percent,
-                        warnAt: settings.warnThreshold
-                    ))
-                    if let p = metric.percent {
-                        Text("\(p)%")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(QuotaStyle.color(for: p, warnAt: settings.warnThreshold))
-                    }
-                }
-            }
-        }
-    }
-
-    private func warningText(_ s: String) -> some View {
-        Text(isWarning ? "⚠️ " + s : s)
-            .font(.system(size: 11.5, weight: .medium))
-            .monospacedDigit()
+    /// 内容指纹：任何会影响渲染结果的设置或数据变化都会改变它
+    private var labelKey: String {
+        let metricPart = metrics
+            .map { "\($0.key)=\($0.percent.map(String.init) ?? "nil")" }
+            .joined(separator: ",")
+        let textPart = settings.labelMode == "text"
+            ? LabelFormatter.render(template: settings.customTemplate, models: service.models)
+            : ""
+        return "\(settings.labelMode)|\(settings.warnThreshold)|\(metricPart)|\(isWarning)|\(textPart)"
     }
 }
