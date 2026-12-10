@@ -40,6 +40,8 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 328)
+        .fixedSize(horizontal: false, vertical: true)
+        .id(heightFingerprint)
         .task { await service.refresh() }
     }
 
@@ -55,6 +57,16 @@ struct PanelView: View {
         service.models.flatMap { model in
             visiblePeriods(for: model).map { VisibleRow(model: model, period: $0) }
         }
+    }
+
+    /// 内容指纹：所有会影响面板高度的因素（模型列表 / 可见行 / 错误横幅）。
+    /// MenuBarExtra 弹窗窗口高度「只增不减」，内容变矮后窗口会留下上下空白；
+    /// 用 .id() 在高度因素变化时强制重建弹窗内容，迫使窗口按新内容重新量高。
+    /// 注意不含 isRefreshing，否则每次刷新都会重建（且任务在外层不会重入）。
+    private var heightFingerprint: String {
+        let modelPart = service.models.map(\.modelName).joined(separator: ",")
+        let rowPart = visibleRows.map(\.id).joined(separator: ",")
+        return "models=\(modelPart)|rows=\(rowPart)|err=\(service.error ?? "-")"
     }
 
     private var header: some View {
