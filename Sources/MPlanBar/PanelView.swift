@@ -42,6 +42,7 @@ struct PanelView: View {
         .frame(width: 328)
         .fixedSize(horizontal: false, vertical: true)
         .id(heightFingerprint)
+        .background(WindowHeightSync())
         .task { await service.refresh() }
     }
 
@@ -419,5 +420,41 @@ private struct EmptyStateView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
         .background(QuotaStyle.cardBackground())
+    }
+}
+
+// MARK: - 窗口高度同步
+
+/// MenuBarExtra 弹窗窗口高度「只增不减」的系统怪癖：内容变矮后窗口不跟着缩，
+/// 多出的空间变成面板空白。该 accessory view 在每次内容更新后测量
+/// SwiftUI 内容的 fittingSize，用 setFrame 把窗口强制同步到内容实际高度
+/// （顶部锚定不动，符合弹窗挂在菜单栏下方的视觉预期）。
+private struct WindowHeightSync: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { WindowHeightSyncView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        (view as? WindowHeightSyncView)?.scheduleSync()
+    }
+}
+
+private final class WindowHeightSyncView: NSView {
+    func scheduleSync() {
+        DispatchQueue.main.async { [weak self] in
+            self?.syncWindowHeight()
+        }
+    }
+
+    private func syncWindowHeight() {
+        guard let window, let content = window.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let fitting = content.fittingSize
+        guard fitting.width > 10, fitting.height > 10 else { return }
+        var frame = window.frame
+        guard abs(frame.size.width - fitting.width) > 0.5
+                || abs(frame.size.height - fitting.height) > 0.5 else { return }
+        frame.origin.y = frame.maxY - fitting.height   // 顶边固定，向下扩展/收缩
+        frame.origin.x = frame.origin.x                // 左边不动
+        frame.size = fitting
+        window.setFrame(frame, display: true)
     }
 }
