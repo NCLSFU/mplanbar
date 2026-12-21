@@ -11,7 +11,8 @@ macOS 菜单栏应用：调用 [MiniMax CLI（mmx）](https://github.com/MiniMax
 - **展示内容可多选**：最低余量、窗口 · 最低、本周 · 最低，以及各模型（通用 / 视频 / 图片 / 语音）的窗口 / 本周额度；最多 4 项并排显示
 - **弹出面板**：各模型 5 小时窗口 / 本周额度进度条、已用 / 总量、重置时间、Boost 倍率、立即刷新
 - **低额度预警**：余量低于阈值（默认 20%，可调）时进度条 / 圆环变红，文字模式前缀 ⚠️
-- **设置**：刷新间隔、菜单栏样式、展示内容、文字模板、预警阈值、mmx 路径覆盖、开机自启、一键恢复默认
+- **多账户（测试功能，方式一）**：每个账户使用独立的 `MMX_CONFIG_DIR`，设置页添加/重命名/删除账户并复制或执行终端登录命令；面板顶部切换当前账户，各账户额度、错误与更新时间完全隔离
+- **设置**：多账户管理、刷新间隔、菜单栏样式、展示内容、文字模板、预警阈值、mmx 路径覆盖、开机自启、一键恢复默认
 - **模板变量**（中文）：`{通用·窗口}` `{通用·本周}` `{视频·窗口}` `{视频·本周}` `{图片·窗口}` `{语音·本周}` `{最低}`，例如 `通用{通用·窗口}% 视频{视频·窗口}%`
 - 自动探测 mmx 位置：常见安装位置（`/opt/homebrew/bin` → `/usr/local/bin` → `~/.local/bin` → `~/bin`）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → `PATH`
 
@@ -32,10 +33,23 @@ Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mpl
 - macOS 14+（Apple Silicon）
 - 已安装并登录 mmx：终端执行 `mmx auth login`
 
+## 多账户测试（`test/multi-account`）
+
+1. 打开“设置 → 套餐账户（多账户测试）”，点“添加账户”。
+2. 点“在终端中登录”（或复制登录命令到终端执行）。OAuth 或 API Key 登录都在 mmx 自己的交互流程里完成，应用不读取、不保存 Key。
+3. 登录完成后点“测试连接”。点开菜单栏面板顶部的账户选择器即可切换；菜单栏图标、文字模板和面板都展示当前选中账户。
+4. 删除自定义账户时会先确认，并把该账户的独立配置目录移到废纸篓。
+
+配置目录：
+
+- 默认账户：沿用原有 `~/.mmx` 登录，不设置 `MMX_CONFIG_DIR`。
+- 自定义账户：`~/.mplanbar/mmx-configs/<账户 UUID>/config.json`，目录权限 0700，由 mmx 自己写入登录凭证。
+- 本版本仅支持同时展示一个选中账户，不跨账户合并百分比；按量付费 Key 的余额结构会被识别并提示“不是 Token Plan”。
+
 ## 从源码构建
 
 ```bash
-./Scripts/build_app.sh   # 产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.1.zip
+./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.1.zip
 ```
 
 要求：Xcode Command Line Tools（`swiftc`），不需要完整 Xcode。
@@ -55,7 +69,9 @@ mplanbar/
 │   ├── MPlanBarApp.swift    # App 入口 + MenuBarExtra + 菜单栏标签
 │   ├── PanelView.swift      # 弹出面板（总览卡、模型卡片、进度条）
 │   ├── SettingsView.swift   # 设置窗口
-│   ├── QuotaService.swift   # 调用 mmx quota、定时刷新、JSON 解析
+│   ├── QuotaService.swift   # 按账户调用 mmx quota、定时刷新、JSON 解析
+│   ├── Accounts.swift       # 账户模型、独立配置目录、登录命令、终端启动
+│   ├── AccountSettingsView.swift # 设置页的多账户管理区
 │   ├── AppSettings.swift    # 设置持久化（UserDefaults / SMAppService）
 │   ├── AppDefaults.swift    # 出厂默认配置（改默认值只动这里）
 │   ├── MMXLocator.swift     # mmx 可执行文件探测
@@ -72,5 +88,5 @@ mplanbar/
 
 ## 说明
 
-- 应用不收集、不上传任何数据；所有配置存在本机 `UserDefaults`（域 `com.mplanbar.app`）。
+- 应用不收集、不上传任何数据；界面设置与账户元数据存在本机 `UserDefaults`（域 `com.mplanbar.app`），登录凭证只由 mmx 保存在各自配置目录。
 - 额度数据完全来自本机 `mmx quota` 的输出。

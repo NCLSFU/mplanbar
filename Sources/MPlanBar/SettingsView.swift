@@ -23,6 +23,11 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            // 0. 多账户（测试分支：方式一，每账户独立 MMX_CONFIG_DIR）
+            Section("套餐账户（多账户测试）") {
+                AccountSettingsSection()
+            }
+
             // 1. 长什么样
             Section("菜单栏样式") {
                 VStack(spacing: 6) {
@@ -120,7 +125,7 @@ struct SettingsView: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("恢复默认设置")
-                        Text("把菜单栏样式、展示内容、面板周期、文字模板、刷新间隔与预警阈值恢复为默认值；mmx 路径与开机自启保持不变。")
+                        Text("把菜单栏样式、展示内容、面板周期、文字模板、刷新间隔与预警阈值恢复为默认值；多账户、mmx 路径与开机自启保持不变。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

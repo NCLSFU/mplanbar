@@ -34,6 +34,26 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin") }
     }
 
+    /// 多账户列表。账户只存元数据，登录凭证始终由各自 mmx 配置目录保存。
+    @Published var accounts: [AccountProfile] {
+        didSet {
+            if let data = try? JSONEncoder().encode(accounts) {
+                UserDefaults.standard.set(data, forKey: Self.accountsKey)
+            }
+            // 选中的账户被移除时回退到默认账户
+            if !accounts.contains(where: { $0.id == selectedAccountID }) {
+                selectedAccountID = AccountProfile.defaultID
+            }
+        }
+    }
+
+    /// 当前菜单栏 / 面板 / 文字模板展示的账户
+    @Published var selectedAccountID: String {
+        didSet { UserDefaults.standard.set(selectedAccountID, forKey: "selectedAccountID") }
+    }
+
+    private static let accountsKey = "accounts.v1"
+
     private init() {
         let d = UserDefaults.standard
         d.register(defaults: [
@@ -82,6 +102,50 @@ final class AppSettings: ObservableObject {
         warnThreshold = d.integer(forKey: "warnThreshold")
         mmxPathOverride = d.string(forKey: "mmxPathOverride") ?? AppDefaults.mmxPathOverride
         launchAtLogin = d.bool(forKey: "launchAtLogin")
+
+        // 多账户：首次启动只有默认账户，行为与旧版完全一致
+        let decoded: [AccountProfile]
+        if let data = d.data(forKey: Self.accountsKey),
+           let stored = try? JSONDecoder().decode([AccountProfile].self, from: data) {
+            decoded = stored
+        } else {
+            decoded = [.defaultAccount]
+        }
+        let normalizedAccounts = Self.normalizeAccounts(decoded)
+        accounts = normalizedAccounts
+        let storedSelection = d.string(forKey: "selectedAccountID") ?? AccountProfile.defaultID
+        if normalizedAccounts.contains(where: { $0.id == storedSelection }) {
+            selectedAccountID = storedSelection
+        } else {
+            selectedAccountID = AccountProfile.defaultID
+            d.set(AccountProfile.defaultID, forKey: "selectedAccountID")
+        }
+    }
+
+    /// 保证默认账户始终存在、自定义账户 ID 是合法 UUID 且不重复。
+    private static func normalizeAccounts(_ raw: [AccountProfile]) -> [AccountProfile] {
+        let storedDefault = raw.first(where: \.isDefault)
+        let defaultName = storedDefault?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var list: [AccountProfile] = [
+            AccountProfile(
+                id: AccountProfile.defaultID,
+                name: defaultName.isEmpty ? AccountProfile.defaultAccount.name : defaultName,
+                isolatedConfig: false
+            )
+        ]
+        var seen: Set<String> = [AccountProfile.defaultID]
+        for item in raw where !item.isDefault {
+            guard let uuid = UUID(uuidString: item.id) else { continue }
+            let id = uuid.uuidString.lowercased()
+            guard seen.insert(id).inserted else { continue }
+            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            list.append(AccountProfile(
+                id: id,
+                name: name.isEmpty ? "未命名账户" : name,
+                isolatedConfig: true
+            ))
+        }
+        return list
     }
 
     /// 兼容历史版本的显示模式值
@@ -121,8 +185,70 @@ final class AppSettings: ObservableObject {
         panelPeriods = next
     }
 
+    // MARK: - 多账户
+
+    var selectedAccount: AccountProfile {
+        accounts.first(where: { $0.id == selectedAccountID }) ?? .defaultAccount
+    }
+
+    func account(withID id: String) -> AccountProfile? {
+        accounts.first(where: { $0.id == id })
+    }
+
+    /// 下一个可用的默认名称（「账户 2」「账户 3」…）。
+    func nextAccountName() -> String {
+        let existing = Set(accounts.map(\.name))
+        var index = accounts.count + 1
+        while existing.contains("账户 \(index)") {
+            index += 1
+        }
+        return "账户 \(index)"
+    }
+
+    /// 新增一个隔离账户并选中。配置目录立即以 0700 权限创建，登录由用户在终端完成。
+    @discardableResult
+    func addAccount(name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = AccountProfile(
+            id: UUID().uuidString.lowercased(),
+            name: trimmed.isEmpty ? nextAccountName() : trimmed,
+            isolatedConfig: true
+        )
+        _ = try? AccountConfigStore.ensureDirectory(for: account)
+        accounts.append(account)
+        selectedAccountID = account.id
+        return account.id
+    }
+
+    func renameAccount(id: String, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        var next = accounts
+        next[index].name = trimmed
+        accounts = next
+    }
+
+    /// 从列表移除账户（不负责删除目录，调用方可在确认后把目录移到废纸篓）。
+    @discardableResult
+    func removeAccount(id: String) -> AccountProfile? {
+        guard id != AccountProfile.defaultID,
+              let index = accounts.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = accounts[index]
+        accounts.remove(at: index)
+        if selectedAccountID == id {
+            selectedAccountID = AccountProfile.defaultID
+        }
+        return removed
+    }
+
+    func selectAccount(id: String) {
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        selectedAccountID = id
+    }
+
     /// 恢复默认设置。
-    /// 保留 mmx 路径与开机自启这两项机器相关配置，避免误删用户环境里的设置。
+    /// 保留 mmx 路径、开机自启、多账户与登录配置，避免误删用户环境里的设置。
     func resetToDefaults() {
         refreshSeconds = AppDefaults.refreshSeconds
         labelMode = AppDefaults.labelMode

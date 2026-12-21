@@ -9,6 +9,7 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            accountSwitcher
 
             if let err = service.error {
                 ErrorBanner(message: err)
@@ -65,9 +66,78 @@ struct PanelView: View {
     /// 用 .id() 在高度因素变化时强制重建弹窗内容，迫使窗口按新内容重新量高。
     /// 注意不含 isRefreshing，否则每次刷新都会重建（且任务在外层不会重入）。
     private var heightFingerprint: String {
+        let accountPart = "\(settings.accounts.count):\(settings.selectedAccountID):\(settings.selectedAccount.name)"
         let modelPart = service.models.map(\.modelName).joined(separator: ",")
         let rowPart = visibleRows.map(\.id).joined(separator: ",")
-        return "models=\(modelPart)|rows=\(rowPart)|err=\(service.error ?? "-")"
+        return "acct=\(accountPart)|models=\(modelPart)|rows=\(rowPart)|err=\(service.error ?? "-")"
+    }
+
+    // MARK: - 账户切换（只有一个账户时不占空间）
+
+    @ViewBuilder
+    private var accountSwitcher: some View {
+        if settings.accounts.count > 1 {
+            HStack(spacing: 8) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Color.accentColor.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("当前账户")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                    Text("菜单栏与面板")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.tertiary)
+                }
+
+                Spacer(minLength: 6)
+
+                if service.isRefreshing {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+
+                // 用原生 Picker 保证选中项名称和下拉箭头完整显示（自定义 Menu label 会被系统简化）
+                Picker("当前账户", selection: selectedAccountBinding) {
+                    ForEach(settings.accounts) { account in
+                        Text(account.name).tag(account.id)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .frame(maxWidth: 165, alignment: .trailing)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+            )
+            .help("切换菜单栏和面板显示的账户")
+        }
+    }
+
+    private var selectedAccountBinding: Binding<String> {
+        Binding(
+            get: { settings.selectedAccountID },
+            set: { id in
+                guard id != settings.selectedAccountID else { return }
+                settings.selectAccount(id: id)
+                Task { await service.refreshAccount(id) }
+            }
+        )
     }
 
     private var header: some View {

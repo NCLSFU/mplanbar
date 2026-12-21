@@ -36,6 +36,17 @@ enum QuotaStatus: Int {
     case inactive = 3
 }
 
+/// 单个账户最近一次查询的运行时状态（不持久化）
+struct AccountQuotaState: Identifiable {
+    var id: String { accountID }
+
+    let accountID: String
+    var models: [ModelRemain] = []
+    var error: String?
+    var lastUpdated: Date?
+    var isRefreshing = false
+}
+
 /// mmx quota 返回的数据模型
 struct QuotaResponse: Codable {
     var modelRemains: [ModelRemain]?
