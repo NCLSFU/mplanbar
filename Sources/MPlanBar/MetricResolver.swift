@@ -5,6 +5,8 @@ struct MenuBarMetric: Identifiable, Equatable {
     let key: String
     let title: String
     let percent: Int?
+    /// 悬停提示里说明该项具体对应哪个模型、哪个周期（汇总项会带出实际来源）
+    var detail: String = ""
 
     var id: String { key }
 }
@@ -69,7 +71,75 @@ enum MetricResolver {
         let selected = keys.isEmpty ? AppDefaults.menuBarMetrics : keys
         return options()
             .filter { selected.contains($0.key) }
-            .map { MenuBarMetric(key: $0.key, title: $0.title, percent: percent(for: $0.key, models: models)) }
+            .map {
+                MenuBarMetric(
+                    key: $0.key,
+                    title: $0.title,
+                    percent: percent(for: $0.key, models: models),
+                    detail: sourceDetail(forKey: $0.key, title: $0.title, models: models)
+                )
+            }
+    }
+
+    /// 某个展示项的来源说明：明确到模型与周期（5 小时窗口 / 本周额度），供悬停提示使用
+    static func sourceDetail(forKey key: String, title: String, models: [ModelRemain]) -> String {
+        switch key {
+        case "min", "interval_min", "weekly_min":
+            guard let candidate = lowestCandidate(forKey: key, models: models) else { return title }
+            switch key {
+            case "min":
+                return "\(title)（\(candidate.model.displayName) · \(candidate.period.title)）"
+            case "interval_min":
+                return "\(title)（\(candidate.model.displayName) · 5 小时窗口）"
+            default:
+                return "\(title)（\(candidate.model.displayName) · 本周额度）"
+            }
+        default:
+            let parts = key.split(separator: ":")
+            guard parts.count == 3, parts[0] == "model",
+                  let period = QuotaPeriod(rawValue: String(parts[2])) else {
+                return title
+            }
+            let name = displayName(for: String(parts[1]), models: models)
+            return "\(name) · \(period.title)"
+        }
+    }
+
+    /// 汇总项实际来自哪一项（最低余量的模型 × 周期）
+    private static func lowestCandidate(
+        forKey key: String,
+        models: [ModelRemain]
+    ) -> (model: ModelRemain, period: QuotaPeriod)? {
+        let periods: [QuotaPeriod]
+        switch key {
+        case "min": periods = QuotaPeriod.allCases
+        case "interval_min": periods = [.interval]
+        case "weekly_min": periods = [.weekly]
+        default: return nil
+        }
+        var best: (model: ModelRemain, period: QuotaPeriod)?
+        for model in models {
+            for period in periods where model.isAvailable(period) {
+                if let current = best {
+                    if model.remainingPercent(period) < current.model.remainingPercent(current.period) {
+                        best = (model, period)
+                    }
+                } else {
+                    best = (model, period)
+                }
+            }
+        }
+        return best
+    }
+
+    private static func displayName(for modelName: String, models: [ModelRemain]) -> String {
+        if let model = models.first(where: { $0.modelName == modelName }) {
+            return model.displayName
+        }
+        if let known = knownModels.first(where: { $0.name == modelName }) {
+            return known.display
+        }
+        return modelName
     }
 
     /// 某个 key 对应的百分比；数据缺失或套餐不含该周期限额（status = 3）时返回 nil（图标显示空轨道）

@@ -42,6 +42,28 @@ struct StatusBarLabelView: View {
         // 否则状态栏项不会按新宽度重新布局（多选后会只显示一个图标）。
         Image(nsImage: labelImage)
             .id(labelKey)
+            .help(tooltipText)
+    }
+
+    /// 悬停详情：说明每个图标对应哪个账户、哪个模型、5 小时窗口还是本周
+    private var tooltipText: String {
+        var lines = ["账户：\(settings.selectedAccount.name)"]
+        if settings.labelMode == "text" {
+            let text = LabelFormatter.render(
+                template: settings.customTemplate,
+                models: service.models
+            )
+            lines.append("文字模板：\(text)")
+            return lines.joined(separator: "\n")
+        }
+        for metric in metrics {
+            let value = metric.percent.map { "\($0)%" } ?? "暂无数据"
+            lines.append("• \(metric.detail)：\(value)")
+        }
+        if let error = service.error {
+            lines.append("⚠️ \(error)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var labelImage: NSImage {
@@ -62,6 +84,10 @@ struct StatusBarLabelView: View {
             return MenuBarLabelRenderer.icons(
                 style: .ring, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
             )
+        case "ring_value":
+            return MenuBarLabelRenderer.icons(
+                style: .ringValue, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
+            )
         default:
             return MenuBarLabelRenderer.text(
                 LabelFormatter.render(template: settings.customTemplate, models: service.models),
@@ -78,6 +104,6 @@ struct StatusBarLabelView: View {
         let textPart = settings.labelMode == "text"
             ? LabelFormatter.render(template: settings.customTemplate, models: service.models)
             : ""
-        return "\(settings.labelMode)|\(settings.warnThreshold)|\(metricPart)|\(isWarning)|\(textPart)"
+        return "\(settings.labelMode)|\(settings.warnThreshold)|\(metricPart)|\(isWarning)|\(textPart)|\(tooltipText)"
     }
 }

@@ -9,7 +9,7 @@ enum AppDefaults {
     /// 自动刷新间隔（秒）
     static let refreshSeconds = 20
 
-    /// 菜单栏显示样式：bar / bar_number / ring_only / ring / text
+    /// 菜单栏显示样式：bar / bar_number / ring_only / ring / ring_value / text
     static let labelMode = "bar_number"
 
     /// 菜单栏展示内容（可多选，key 见 `MetricResolver.options()`）

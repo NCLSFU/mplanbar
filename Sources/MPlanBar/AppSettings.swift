@@ -151,7 +151,7 @@ final class AppSettings: ObservableObject {
     /// 兼容历史版本的显示模式值
     private static func normalizeLabelMode(_ raw: String?) -> String {
         switch raw {
-        case "bar", "bar_number", "ring", "ring_only", "text": return raw!
+        case "bar", "bar_number", "ring", "ring_only", "ring_value", "text": return raw!
         case "icon": return "ring_only"
         case "template": return "text"
         default: return AppDefaults.labelMode

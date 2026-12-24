@@ -4,10 +4,12 @@ macOS 菜单栏应用：调用 [MiniMax CLI（mmx）](https://github.com/MiniMax
 
 ## 功能
 
-- **菜单栏样式**（5 种，设置里带实时预览）
+- **菜单栏样式**（6 种，设置里带实时预览）
   - 进度条 / 进度条 + 数字：胶囊进度条，参考系统电量指示的视觉语言
   - 环形进度 / 环形 + 数字
+  - 环形内数值：外圈环形进度，环内嵌小号百分比数字（多项时并排）
   - 文字模板：自定义任意文本 + 变量
+- **鼠标悬停详情**：鼠标移到菜单栏图标上，逐行显示当前账户，以及每个图标对应的模型与周期（5 小时窗口 / 本周额度）和余量
 - **展示内容可多选**：最低余量、窗口 · 最低、本周 · 最低，以及各模型（通用 / 视频 / 图片 / 语音）的窗口 / 本周额度；最多 4 项并排显示
 - **弹出面板**：各模型 5 小时窗口 / 本周额度进度条、已用 / 总量、重置时间、Boost 倍率、立即刷新
 - **低额度预警**：余量低于阈值（默认 20%，可调）时进度条 / 圆环变红，文字模式前缀 ⚠️
@@ -49,7 +51,7 @@ Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mpl
 ## 从源码构建
 
 ```bash
-./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.2.zip
+./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.3.zip
 ```
 
 要求：Xcode Command Line Tools（`swiftc`），不需要完整 Xcode。

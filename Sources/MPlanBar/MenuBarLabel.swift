@@ -20,9 +20,19 @@ enum MenuBarLabelRenderer {
         metrics: [MenuBarMetric],
         warnAt: Int
     ) -> NSImage {
-        let iconSize = style == .ring
-            ? NSSize(width: 18, height: 18)
-            : NSSize(width: 30, height: 12)
+        // ringValue 的数值画在圆环内部，尺寸略大以容纳 1~3 位数字
+        let isInlineValue = style == .ringValue
+        let iconSize: NSSize
+        if isInlineValue {
+            iconSize = NSSize(width: 20, height: 20)
+        } else if style == .ring {
+            iconSize = NSSize(width: 18, height: 18)
+        } else {
+            iconSize = NSSize(width: 30, height: 12)
+        }
+        let canvasHeight: CGFloat = isInlineValue ? 20 : height
+        // 内嵌模式下数值已经由图标绘制，不再在右侧附加百分比
+        let drawsNumberBeside = showNumbers && !isInlineValue
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
 
@@ -31,7 +41,7 @@ enum MenuBarLabelRenderer {
         var widths: [CGFloat] = []
         for metric in metrics {
             var width = iconSize.width
-            if showNumbers, let percent = metric.percent {
+            if drawsNumberBeside, let percent = metric.percent {
                 let attributed = NSAttributedString(
                     string: "\(percent)%",
                     attributes: [
@@ -49,7 +59,7 @@ enum MenuBarLabelRenderer {
 
         let totalWidth = widths.reduce(0, +)
             + itemSpacing * CGFloat(max(0, metrics.count - 1))
-        let size = NSSize(width: max(1, ceil(totalWidth)), height: height)
+        let size = NSSize(width: max(1, ceil(totalWidth)), height: canvasHeight)
 
         let image = NSImage(size: size, flipped: false) { _ in
             var x: CGFloat = 0
@@ -58,7 +68,7 @@ enum MenuBarLabelRenderer {
                 icon.draw(
                     in: NSRect(
                         x: x,
-                        y: (height - iconSize.height) / 2,
+                        y: (canvasHeight - iconSize.height) / 2,
                         width: iconSize.width,
                         height: iconSize.height
                     )
@@ -69,7 +79,7 @@ enum MenuBarLabelRenderer {
                 if number.length > 0 {
                     x += iconSpacing
                     let textSize = number.size()
-                    number.draw(at: NSPoint(x: x, y: (height - textSize.height) / 2))
+                    number.draw(at: NSPoint(x: x, y: (canvasHeight - textSize.height) / 2))
                     x += ceil(textSize.width)
                 }
 

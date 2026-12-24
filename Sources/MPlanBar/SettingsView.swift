@@ -10,6 +10,7 @@ struct SettingsView: View {
         ("bar_number", "进度条 + 数字", "进度条右侧附带百分比"),
         ("ring_only", "环形进度", "更紧凑的圆环"),
         ("ring", "环形 + 数字", "圆环右侧附带百分比"),
+        ("ring_value", "环形内数值", "外圈环形进度，环内嵌小号百分比"),
         ("text", "文字模板", "自定义任意文本与变量")
     ]
 
@@ -166,6 +167,10 @@ struct SettingsView: View {
         case "ring":
             return MenuBarLabelRenderer.icons(
                 style: .ring, showNumbers: true, metrics: metrics, warnAt: settings.warnThreshold
+            )
+        case "ring_value":
+            return MenuBarLabelRenderer.icons(
+                style: .ringValue, showNumbers: false, metrics: metrics, warnAt: settings.warnThreshold
             )
         default:
             return MenuBarLabelRenderer.text(rendered, isWarning: false)

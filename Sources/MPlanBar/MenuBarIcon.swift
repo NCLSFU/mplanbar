@@ -5,6 +5,8 @@ enum MenuBarIcon {
     enum Style {
         /// 圆环
         case ring
+        /// 圆环，中心内嵌余量数值
+        case ringValue
         /// 横向胶囊进度条
         case bar
     }
@@ -14,6 +16,7 @@ enum MenuBarIcon {
     static func make(style: Style, percent: Int?, warnAt: Int = 20) -> NSImage {
         switch style {
         case .ring: return makeRing(percent: percent, warnAt: warnAt)
+        case .ringValue: return makeRingWithValue(percent: percent, warnAt: warnAt)
         case .bar: return makeBar(percent: percent, warnAt: warnAt)
         }
     }
@@ -66,6 +69,81 @@ enum MenuBarIcon {
         }
         img.isTemplate = false
         return img
+    }
+
+    // MARK: - 环形（中心内嵌数值）
+
+    private static func makeRingWithValue(percent: Int?, warnAt: Int) -> NSImage {
+        let size: CGFloat = 20
+        let lineWidth: CGFloat = 2.4
+        let fraction: Double
+        let color: NSColor
+
+        if let p = percent {
+            let clamped = Double(max(0, min(100, p)))
+            fraction = clamped / 100
+            color = semanticColor(for: Int(clamped), warnAt: warnAt)
+        } else {
+            fraction = 0
+            color = .systemGray
+        }
+
+        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
+            let center = CGPoint(x: size / 2, y: size / 2)
+            let radius = (size - lineWidth) / 2 - 0.25
+
+            let track = NSBezierPath()
+            track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
+            track.lineWidth = lineWidth
+            track.lineCapStyle = .round
+            NSColor.labelColor.withAlphaComponent(0.26).setStroke()
+            track.stroke()
+
+            if fraction > 0.001 {
+                let arc = NSBezierPath()
+                arc.appendArc(
+                    withCenter: center,
+                    radius: radius,
+                    startAngle: 90,
+                    endAngle: 90 - 360 * fraction,
+                    clockwise: true
+                )
+                arc.lineWidth = lineWidth
+                arc.lineCapStyle = .round
+                color.setStroke()
+                arc.stroke()
+            }
+
+            if let p = percent {
+                let clamped = max(0, min(100, p))
+                // 环内空间很小：从 8.5pt 起按实际文字宽度自动缩小，保证 100 也能放进环内
+                let maxTextWidth = size - (lineWidth + 1.6) * 2
+                var fontSize: CGFloat = 8.5
+                var text = valueText(clamped, fontSize: fontSize, color: color)
+                while text.size().width > maxTextWidth, fontSize > 5.5 {
+                    fontSize -= 0.5
+                    text = valueText(clamped, fontSize: fontSize, color: color)
+                }
+                let textSize = text.size()
+                text.draw(at: NSPoint(
+                    x: (size - textSize.width) / 2,
+                    y: (size - textSize.height) / 2
+                ))
+            }
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    private static func valueText(_ percent: Int, fontSize: CGFloat, color: NSColor) -> NSAttributedString {
+        NSAttributedString(
+            string: "\(percent)",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .bold),
+                .foregroundColor: color
+            ]
+        )
     }
 
     // MARK: - 胶囊进度条
