@@ -41,8 +41,9 @@ struct AccountSettingsSection: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("每个账户使用独立的 MMX 配置目录，登录和额度互不影响。菜单栏、面板与文字模板展示当前选中的账户。")
-                    .font(.caption)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button {
@@ -233,8 +234,8 @@ struct AccountSettingsSection: View {
             .fixedSize()
             .help("更多操作")
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .background(isSelected ? Color.accentColor.opacity(0.075) : Color.clear)
     }
 
@@ -246,10 +247,10 @@ struct AccountSettingsSection: View {
         let command = loginCommand(for: account)
         let hasConfig = AccountConfigStore.hasLoginConfig(for: account)
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Text("\(account.name) · 登录配置")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                 Spacer()
                 HStack(spacing: 4) {
                     Circle()
@@ -262,11 +263,17 @@ struct AccountSettingsSection: View {
                 .help("只检查 config.json 是否存在；登录是否有效以“测试连接”结果为准。")
             }
 
-            Text("配置目录：\(AccountConfigStore.displayDirectory(for: account))")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(2)
+            HStack(spacing: 4) {
+                Text("配置目录")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Text(AccountConfigStore.displayDirectory(for: account))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
 
             HStack(alignment: .top, spacing: 6) {
                 Text(command)
@@ -327,7 +334,7 @@ struct AccountSettingsSection: View {
                 Spacer()
             }
 
-            Text("登录在系统终端里完成，OAuth 或 API Key 均可；本应用不读取、不保存 Key。默认账户使用 ~/.mmx；其他账户只读写自己的目录。")
+            Text("登录在系统终端里完成，OAuth 或 API Key 均可；本应用不读取、不保存 Key。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -357,7 +364,7 @@ struct AccountSettingsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
+        .padding(11)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
     }
 

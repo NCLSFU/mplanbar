@@ -31,18 +31,30 @@ struct SettingsView: View {
 
             // 1. 长什么样
             Section("菜单栏样式") {
-                VStack(spacing: 6) {
-                    ForEach(styleOptions, id: \.id) { option in
-                        LabelStyleRow(
-                            title: option.title,
-                            subtitle: option.subtitle,
-                            isSelected: settings.labelMode == option.id,
-                            action: { settings.labelMode = option.id }
-                        ) {
-                            labelPreview(option.id)
+                GeometryReader { geo in
+                    let cardWidth = max(0, (geo.size.width - Self.styleCardSpacing) / 2)
+                    VStack(alignment: .leading, spacing: Self.styleCardSpacing) {
+                        ForEach(styleOptionRows.indices, id: \.self) { rowIndex in
+                            HStack(alignment: .top, spacing: Self.styleCardSpacing) {
+                                ForEach(styleOptionRows[rowIndex], id: \.id) { option in
+                                    LabelStyleCard(
+                                        title: option.title,
+                                        subtitle: option.subtitle,
+                                        isSelected: settings.labelMode == option.id,
+                                        action: { settings.labelMode = option.id }
+                                    ) {
+                                        labelPreview(option.id)
+                                    }
+                                    .frame(width: cardWidth, height: Self.styleCardHeight, alignment: .topLeading)
+                                }
+                                if styleOptionRows[rowIndex].count == 1 {
+                                    Color.clear.frame(width: cardWidth, height: Self.styleCardHeight)
+                                }
+                            }
                         }
                     }
                 }
+                .frame(height: styleGridHeight)
                 .padding(.vertical, 2)
             }
 
@@ -68,16 +80,17 @@ struct SettingsView: View {
             // 5. 数据刷新
             Section("刷新") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("自动刷新间隔：\(Self.formatSeconds(settings.refreshSeconds))")
-                        .font(.subheadline)
-                    Slider(
-                        value: Binding(
-                            get: { Double(settings.refreshSeconds) },
-                            set: { settings.refreshSeconds = Int($0) }
-                        ),
-                        in: 10...3600,
-                        step: 10
-                    )
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("自动刷新间隔")
+                            .font(.system(size: 12, weight: .semibold))
+                        Spacer(minLength: 0)
+                        Text(Self.formatSeconds(settings.refreshSeconds))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    // 自定义滑块：系统 Slider 在 Form 里会被挤到右侧半宽
+                    RefreshSlider(seconds: $settings.refreshSeconds, range: 10...3600, step: 10)
                     HStack {
                         Text("10 秒")
                             .font(.caption2)
@@ -97,26 +110,51 @@ struct SettingsView: View {
                             .controlSize(.small)
                         }
                     }
-                }
 
-                Text("每次打开菜单面板时也会自动刷新一次。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text("每次打开菜单面板时也会自动刷新一次。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
             }
 
             // 6. 数据来源
             Section("mmx 命令") {
-                TextField("自定义 mmx 路径（留空自动探测）", text: $settings.mmxPathOverride)
-                    .textFieldStyle(.roundedBorder)
-                Text("自动探测顺序：常见安装位置（/opt/homebrew/bin → /usr/local/bin → ~/.local/bin → ~/bin）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → PATH。留空即自动探测。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let p = service.currentMMXPath {
-                    Text("当前使用：\(p)")
-                        .font(.caption2)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("自定义 mmx 路径")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("留空自动探测")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    TextField("留空自动探测", text: $settings.mmxPathOverride)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .frame(maxWidth: .infinity)
+                    Text("自动探测顺序：常见安装位置（/opt/homebrew/bin → /usr/local/bin → ~/.local/bin → ~/bin）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → PATH。留空即自动探测。")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let p = service.currentMMXPath {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("当前使用")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Text(p)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
+                    }
                 }
+                .padding(12)
+                .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
             }
 
             // 7. 系统相关
@@ -140,8 +178,24 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .contentMargins(.horizontal, 18, for: .scrollContent)
-        .frame(width: 520, height: 820)
+        .contentMargins(.horizontal, 20, for: .scrollContent)
+        .frame(width: 600, height: 780)
+    }
+
+    /// 两列网格的固定度量：等宽卡片按可用宽度均分，避免不同预览宽度把列撑成不等宽
+    private static let styleCardSpacing: CGFloat = 10
+    private static let styleCardHeight: CGFloat = 94
+
+    private var styleGridHeight: CGFloat {
+        let rows = styleOptionRows.count
+        return CGFloat(rows) * Self.styleCardHeight + CGFloat(max(0, rows - 1)) * Self.styleCardSpacing
+    }
+
+    /// 两列网格：每行 2 个样式卡片，最后一行不足 2 个时用空白占位保持等宽
+    private var styleOptionRows: [[(id: String, title: String, subtitle: String)]] {
+        stride(from: 0, to: styleOptions.count, by: 2).map { start in
+            Array(styleOptions[start..<min(start + 2, styleOptions.count)])
+        }
     }
 
     // MARK: - 菜单栏样式预览（与真实菜单栏用同一个渲染器）
@@ -185,14 +239,16 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 Text("环 / 图标数量")
                     .font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Stepper(value: slotCountBinding, in: 1...AppDefaults.maxMenuBarSlots) {
-                    Text("\(settings.menuBarSlots.count) 个")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .monospacedDigit()
-                        .frame(minWidth: 34, alignment: .trailing)
-                }
-                .fixedSize()
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("\(settings.menuBarSlots.count) 个")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 34, alignment: .trailing)
+                Stepper("环数量", value: slotCountBinding, in: 1...AppDefaults.maxMenuBarSlots)
+                    .labelsHidden()
+                    .fixedSize()
             }
 
             Text("可并排显示 1–\(AppDefaults.maxMenuBarSlots) 个；每个环分别选择所属账户和余量项。5 小时窗口每 5 小时重置，本周额度每周重置。")
@@ -218,7 +274,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(11)
+        .padding(12)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
     }
 
@@ -249,7 +305,7 @@ struct SettingsView: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            .frame(width: 104, alignment: .leading)
+            .frame(width: 116, alignment: .leading)
             .help("第 \(index + 1) 个环使用哪个账户")
 
             Picker("余量", selection: Binding(
@@ -272,7 +328,7 @@ struct SettingsView: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            .frame(width: 158, alignment: .leading)
+            .frame(width: 188, alignment: .leading)
             .help("第 \(index + 1) 个环显示哪个余量")
 
             Spacer(minLength: 2)
@@ -391,7 +447,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(11)
+        .padding(12)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
     }
 
@@ -419,12 +475,12 @@ struct SettingsView: View {
                     Text("模型")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                        .frame(width: 92, alignment: .leading)
+                        .frame(width: 116, alignment: .leading)
                     ForEach(QuotaPeriod.allCases) { period in
                         Text(period.title)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
-                            .frame(width: 108, alignment: .leading)
+                            .frame(width: 148, alignment: .leading)
                     }
                 }
 
@@ -434,11 +490,11 @@ struct SettingsView: View {
                 ForEach(modelOptions, id: \.name) { item in
                     GridRow {
                         modelLabel(name: item.name, display: item.display)
-                            .frame(width: 92, alignment: .leading)
+                            .frame(width: 116, alignment: .leading)
 
                         ForEach(QuotaPeriod.allCases) { period in
                             periodCell(model: item.name, display: item.display, period: period)
-                                .frame(width: 108, alignment: .leading)
+                                .frame(width: 148, alignment: .leading)
                         }
                     }
                 }
@@ -565,9 +621,9 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - 菜单栏样式选择行
+// MARK: - 菜单栏样式选择卡片（两列网格）
 
-private struct LabelStyleRow<Preview: View>: View {
+private struct LabelStyleCard<Preview: View>: View {
     let title: String
     let subtitle: String
     let isSelected: Bool
@@ -590,9 +646,9 @@ private struct LabelStyleRow<Preview: View>: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 10) {
-                    // 模拟菜单栏的预览胶囊（独占一行，多项也不会被挤换行）
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
+                    // 模拟菜单栏的预览胶囊
                     HStack(spacing: 5) {
                         preview()
                             .fixedSize(horizontal: true, vertical: false)
@@ -610,9 +666,11 @@ private struct LabelStyleRow<Preview: View>: View {
                         .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.4))
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Text(subtitle)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
@@ -621,8 +679,7 @@ private struct LabelStyleRow<Preview: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(isSelected ? Color.accentColor.opacity(0.10) : Color.clear)
@@ -637,6 +694,66 @@ private struct LabelStyleRow<Preview: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(subtitle)
+    }
+}
+
+// MARK: - 刷新间隔滑块
+
+/// 轻量自定义滑块：绕过 macOS Form 把 Slider 放进右半列的问题，视觉与卡片风格一致。
+private struct RefreshSlider: View {
+    @Binding var seconds: Int
+    let range: ClosedRange<Double>
+    let step: Double
+
+    private let knobSize: CGFloat = 16
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let ratio = ratioFor(seconds)
+            let travel = max(0, width - knobSize)
+            let knobX = travel * ratio
+            let fillWidth = max(knobSize / 2, knobSize / 2 + travel * ratio)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(height: 4)
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: fillWidth, height: 4)
+                Circle()
+                    .fill(.white)
+                    .frame(width: knobSize, height: knobSize)
+                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                    .overlay(
+                        Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                    )
+                    .offset(x: knobX)
+            }
+            .frame(height: 20, alignment: .leading)
+            .frame(height: 20)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let ratio = min(max(0, value.location.x / width), 1)
+                        let raw = range.lowerBound + Double(ratio) * (range.upperBound - range.lowerBound)
+                        let stepped = (raw / step).rounded() * step
+                        let clamped = min(max(range.lowerBound, stepped), range.upperBound)
+                        let next = Int(clamped)
+                        if next != seconds { seconds = next }
+                    }
+            )
+        }
+        .frame(height: 20)
+    }
+
+    private func ratioFor(_ value: Int) -> CGFloat {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        return CGFloat(min(max(Double(value), range.lowerBound), range.upperBound) - range.lowerBound) / CGFloat(span)
     }
 }
 
