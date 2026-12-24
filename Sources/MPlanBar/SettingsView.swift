@@ -140,7 +140,8 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 820)
+        .contentMargins(.horizontal, 18, for: .scrollContent)
+        .frame(width: 520, height: 820)
     }
 
     // MARK: - 菜单栏样式预览（与真实菜单栏用同一个渲染器）
