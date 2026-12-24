@@ -496,9 +496,9 @@ private struct EmptyStateView: View {
 // MARK: - 窗口高度同步
 
 /// MenuBarExtra 弹窗窗口高度「只增不减」的系统怪癖：内容变矮后窗口不跟着缩，
-/// 多出的空间变成面板空白。该 accessory view 在每次内容更新后测量
-/// SwiftUI 内容的 fittingSize，用 setFrame 把窗口强制同步到内容实际高度
-/// （顶部锚定不动，符合弹窗挂在菜单栏下方的视觉预期）。
+/// 多出的空间变成面板上下空白。该 accessory view 作为面板内容的背景层，
+/// 自身 bounds 始终等于 SwiftUI 内容真实尺寸；在 layout / 内容更新 / 窗口被外部改高时，
+/// 用 setFrame 把窗口同步到内容高度（顶部锚定不动，符合弹窗挂在菜单栏下方的视觉预期）。
 private struct WindowHeightSync: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { WindowHeightSyncView() }
 
@@ -508,23 +508,57 @@ private struct WindowHeightSync: NSViewRepresentable {
 }
 
 private final class WindowHeightSyncView: NSView {
-    func scheduleSync() {
-        DispatchQueue.main.async { [weak self] in
-            self?.syncWindowHeight()
+    private var resizeObserver: NSObjectProtocol?
+    private var syncScheduled = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let resizeObserver {
+            NotificationCenter.default.removeObserver(resizeObserver)
+        }
+        resizeObserver = nil
+        guard let window else { return }
+        // 系统或 MenuBarExtra 之后若又把窗口撑高，收到通知后重新收回到内容高度
+        resizeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            self?.scheduleSync()
+        }
+        scheduleSync()
+    }
+
+    deinit {
+        if let resizeObserver {
+            NotificationCenter.default.removeObserver(resizeObserver)
         }
     }
 
-    private func syncWindowHeight() {
-        guard let window, let content = window.contentView else { return }
-        content.layoutSubtreeIfNeeded()
-        let fitting = content.fittingSize
-        guard fitting.width > 10, fitting.height > 10 else { return }
+    override func layout() {
+        super.layout()
+        // SwiftUI 内容尺寸变化时背景层会被重新布局，这是最可靠的高度信号
+        scheduleSync()
+    }
+
+    func scheduleSync() {
+        guard !syncScheduled else { return }
+        syncScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.syncScheduled = false
+            self?.syncWindowSize()
+        }
+    }
+
+    private func syncWindowSize() {
+        guard let window else { return }
+        let target = bounds.size
+        guard target.width > 10, target.height > 10 else { return }
         var frame = window.frame
-        guard abs(frame.size.width - fitting.width) > 0.5
-                || abs(frame.size.height - fitting.height) > 0.5 else { return }
-        frame.origin.y = frame.maxY - fitting.height   // 顶边固定，向下扩展/收缩
-        frame.origin.x = frame.origin.x                // 左边不动
-        frame.size = fitting
+        guard abs(frame.size.width - target.width) > 0.5
+                || abs(frame.size.height - target.height) > 0.5 else { return }
+        frame.origin.y = frame.maxY - target.height   // 顶边固定，向下扩展/收缩
+        frame.size = target
         window.setFrame(frame, display: true)
     }
 }
