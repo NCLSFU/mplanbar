@@ -13,9 +13,13 @@ final class AppSettings: ObservableObject {
     @Published var labelMode: String {
         didSet { UserDefaults.standard.set(labelMode, forKey: "labelMode") }
     }
-    /// 菜单栏展示哪些余量项（可多选，key 见 MetricResolver.options）
-    @Published var menuBarMetrics: [String] {
-        didSet { UserDefaults.standard.set(menuBarMetrics, forKey: "menuBarMetrics") }
+    /// 菜单栏每个环（图标）的配置：账户 + 余量项
+    @Published var menuBarSlots: [MenuBarSlot] {
+        didSet {
+            if let data = try? JSONEncoder().encode(menuBarSlots) {
+                UserDefaults.standard.set(data, forKey: Self.slotsKey)
+            }
+        }
     }
     /// 面板里每个模型显示哪些周期（模型名 → QuotaPeriod.rawValue 列表）
     @Published var panelPeriods: [String: [String]] {
@@ -53,13 +57,13 @@ final class AppSettings: ObservableObject {
     }
 
     private static let accountsKey = "accounts.v1"
+    private static let slotsKey = "menuBarSlots.v1"
 
     private init() {
         let d = UserDefaults.standard
         d.register(defaults: [
             "refreshSeconds": AppDefaults.refreshSeconds,
             "labelMode": AppDefaults.labelMode,
-            "menuBarMetrics": AppDefaults.menuBarMetrics,
             "panelPeriods": AppDefaults.panelPeriods,
             "customTemplate": AppDefaults.customTemplate,
             "warnThreshold": AppDefaults.warnThreshold,
@@ -73,12 +77,6 @@ final class AppSettings: ObservableObject {
         }
         refreshSeconds = d.integer(forKey: "refreshSeconds")
         labelMode = Self.normalizeLabelMode(d.string(forKey: "labelMode"))
-
-        // 展示内容：过滤掉已不认识的 key，保证至少一项
-        let validKeys = Set(MetricResolver.options().map(\.key))
-        let stored = (d.array(forKey: "menuBarMetrics") as? [String]) ?? AppDefaults.menuBarMetrics
-        let cleaned = stored.filter { validKeys.contains($0) }
-        menuBarMetrics = cleaned.isEmpty ? AppDefaults.menuBarMetrics : cleaned
 
         // 面板周期：过滤非法值、去重、按固定顺序排列；被清空的模型回退到默认值
         let storedPeriods = (d.dictionary(forKey: "panelPeriods") as? [String: [String]]) ?? [:]
@@ -114,11 +112,40 @@ final class AppSettings: ObservableObject {
         let normalizedAccounts = Self.normalizeAccounts(decoded)
         accounts = normalizedAccounts
         let storedSelection = d.string(forKey: "selectedAccountID") ?? AccountProfile.defaultID
+        let resolvedSelection: String
         if normalizedAccounts.contains(where: { $0.id == storedSelection }) {
-            selectedAccountID = storedSelection
+            resolvedSelection = storedSelection
         } else {
-            selectedAccountID = AccountProfile.defaultID
+            resolvedSelection = AccountProfile.defaultID
             d.set(AccountProfile.defaultID, forKey: "selectedAccountID")
+        }
+        selectedAccountID = resolvedSelection
+
+        // 菜单栏每环配置：优先读新格式；旧版 menuBarMetrics 自动迁移到当前选中账户的各个环
+        let validAccounts = Set(normalizedAccounts.map(\.id))
+        let validKeys = Set(MetricResolver.options().map(\.key))
+        let rawSlots: [MenuBarSlot]
+        if let data = d.data(forKey: Self.slotsKey),
+           let storedSlots = try? JSONDecoder().decode([MenuBarSlot].self, from: data) {
+            rawSlots = storedSlots
+        } else {
+            let oldKeys = ((d.array(forKey: "menuBarMetrics") as? [String]) ?? [])
+                .filter { validKeys.contains($0) }
+            let fallbackKeys = oldKeys.isEmpty ? AppDefaults.menuBarSlots.map(\.metricKey) : oldKeys
+            rawSlots = fallbackKeys.map {
+                MenuBarSlot(accountID: resolvedSelection, metricKey: $0)
+            }
+        }
+        let normalizedSlots = Self.normalizeSlots(
+            rawSlots,
+            validAccounts: validAccounts,
+            validKeys: validKeys,
+            fallbackAccountID: resolvedSelection
+        )
+        menuBarSlots = normalizedSlots
+        // 初始化阶段 didSet 不会触发，这里主动落盘（同时固定迁移结果，后续切换账户不会重算旧配置）
+        if let data = try? JSONEncoder().encode(normalizedSlots) {
+            d.set(data, forKey: Self.slotsKey)
         }
     }
 
@@ -146,6 +173,32 @@ final class AppSettings: ObservableObject {
             ))
         }
         return list
+    }
+
+    /// 规范化每环配置：账户/余量项回退、ID 去重、数量限制在 1...4，至少保留 1 个环
+    private static func normalizeSlots(
+        _ raw: [MenuBarSlot],
+        validAccounts: Set<String>,
+        validKeys: Set<String>,
+        fallbackAccountID: String
+    ) -> [MenuBarSlot] {
+        var seen: Set<String> = []
+        var result: [MenuBarSlot] = []
+        for item in raw {
+            guard result.count < AppDefaults.maxMenuBarSlots else { break }
+            let accountID = validAccounts.contains(item.accountID) ? item.accountID : fallbackAccountID
+            let metricKey = validKeys.contains(item.metricKey) ? item.metricKey : "interval_min"
+            var id = item.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            if id.isEmpty || !seen.insert(id).inserted {
+                id = UUID().uuidString.lowercased()
+                seen.insert(id)
+            }
+            result.append(MenuBarSlot(id: id, accountID: accountID, metricKey: metricKey))
+        }
+        if result.isEmpty {
+            result = [MenuBarSlot(id: "default", accountID: fallbackAccountID, metricKey: "interval_min")]
+        }
+        return result
     }
 
     /// 兼容历史版本的显示模式值
@@ -183,6 +236,46 @@ final class AppSettings: ObservableObject {
         var next = panelPeriods
         next[model] = current.map(\.rawValue)
         panelPeriods = next
+    }
+
+    // MARK: - 菜单栏每环配置
+
+    /// 调整环/图标数量（1...4）：新增的环默认使用当前选中账户与「5 小时窗口 · 最低」
+    func setMenuBarSlotCount(_ count: Int) {
+        let target = max(1, min(AppDefaults.maxMenuBarSlots, count))
+        var next = menuBarSlots
+        if next.count > target {
+            next.removeLast(next.count - target)
+        } else if next.count < target {
+            let existing = Set(next.map(\.metricKey))
+            for _ in next.count..<target {
+                let key = existing.contains("interval_min") && !existing.contains("weekly_min")
+                    ? "weekly_min"
+                    : "interval_min"
+                next.append(MenuBarSlot(accountID: selectedAccountID, metricKey: key))
+            }
+        }
+        if next != menuBarSlots { menuBarSlots = next }
+    }
+
+    /// 修改某个环的账户或余量项
+    func updateMenuBarSlot(id: String, accountID: String? = nil, metricKey: String? = nil) {
+        guard let index = menuBarSlots.firstIndex(where: { $0.id == id }) else { return }
+        var next = menuBarSlots
+        if let accountID, accounts.contains(where: { $0.id == accountID }) {
+            next[index].accountID = accountID
+        }
+        if let metricKey, MetricResolver.options().contains(where: { $0.key == metricKey }) {
+            next[index].metricKey = metricKey
+        }
+        if next != menuBarSlots { menuBarSlots = next }
+    }
+
+    /// 某个展示项是否为当前默认配置（用于显示「恢复默认」）
+    var isDefaultMenuBarSlots: Bool {
+        let defaults = AppDefaults.menuBarSlots.map { "\($0.accountID)|\($0.metricKey)" }
+        let current = menuBarSlots.map { "\($0.accountID)|\($0.metricKey)" }
+        return current == defaults
     }
 
     // MARK: - 多账户
@@ -239,6 +332,14 @@ final class AppSettings: ObservableObject {
         if selectedAccountID == id {
             selectedAccountID = AccountProfile.defaultID
         }
+        // 引用了被删除账户的环回退到默认账户，避免留下空轨道
+        menuBarSlots = menuBarSlots.map { slot in
+            var updated = slot
+            if updated.accountID == id {
+                updated.accountID = AccountProfile.defaultID
+            }
+            return updated
+        }
         return removed
     }
 
@@ -252,7 +353,7 @@ final class AppSettings: ObservableObject {
     func resetToDefaults() {
         refreshSeconds = AppDefaults.refreshSeconds
         labelMode = AppDefaults.labelMode
-        menuBarMetrics = AppDefaults.menuBarMetrics
+        menuBarSlots = AppDefaults.menuBarSlots
         panelPeriods = AppDefaults.panelPeriods
         customTemplate = AppDefaults.customTemplate
         warnThreshold = AppDefaults.warnThreshold

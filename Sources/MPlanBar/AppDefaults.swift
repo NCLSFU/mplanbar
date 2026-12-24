@@ -12,8 +12,9 @@ enum AppDefaults {
     /// 菜单栏显示样式：bar / bar_number / ring_only / ring / ring_value / text
     static let labelMode = "bar_number"
 
-    /// 菜单栏展示内容（可多选，key 见 `MetricResolver.options()`）
-    static let menuBarMetrics = ["interval_min"]
+    /// 菜单栏每个环（图标）的配置：账户 + 余量项；数量上限
+    static let menuBarSlots = [MenuBarSlot(id: "default", accountID: AccountProfile.defaultID, metricKey: "interval_min")]
+    static let maxMenuBarSlots = 4
 
     /// 面板展示周期：模型名 → 要显示的周期（`QuotaPeriod.rawValue`）
     ///

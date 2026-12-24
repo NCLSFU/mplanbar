@@ -51,7 +51,7 @@ struct SettingsView: View {
                 if settings.labelMode == "text" {
                     templateEditor
                 } else {
-                    metricPicker
+                    slotEditor
                 }
             }
 
@@ -177,100 +177,123 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 展示内容（可多选）
+    // MARK: - 菜单栏每环配置
 
-    private var metricPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Text("展示内容")
+    private var slotEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("环 / 图标数量")
                     .font(.system(size: 12, weight: .semibold))
-                Text("可多选，最多 \(Self.maxMetrics) 项，多项时并排显示")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
                 Spacer()
-                if settings.menuBarMetrics != AppDefaults.menuBarMetrics {
+                Stepper(value: slotCountBinding, in: 1...AppDefaults.maxMenuBarSlots) {
+                    Text("\(settings.menuBarSlots.count) 个")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .monospacedDigit()
+                        .frame(minWidth: 34, alignment: .trailing)
+                }
+                .fixedSize()
+            }
+
+            Text("可并排显示 1–\(AppDefaults.maxMenuBarSlots) 个；每个环分别选择所属账户和余量项。5 小时窗口每 5 小时重置，本周额度每周重置。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(spacing: 7) {
+                ForEach(Array(settings.menuBarSlots.enumerated()), id: \.element.id) { index, slot in
+                    slotRow(index: index, slot: slot)
+                }
+            }
+
+            if !settings.isDefaultMenuBarSlots {
+                HStack {
+                    Spacer()
                     Button("恢复默认") {
-                        settings.menuBarMetrics = AppDefaults.menuBarMetrics
+                        settings.menuBarSlots = AppDefaults.menuBarSlots
                     }
                     .buttonStyle(.plain)
                     .font(.caption)
                     .foregroundStyle(Color.accentColor)
                 }
             }
-
-            Text("5 小时窗口：每 5 小时重置一次　本周额度：每周重置一次　「最低」：自动取所选范围内余量最少的一项")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            // 第一组：汇总（跨模型 / 跨周期自动取最低）
-            VStack(alignment: .leading, spacing: 6) {
-                groupTitle("汇总", "不指定模型，自动取余量最少的一项")
-                FlowLayout(spacing: 6) {
-                    ForEach(MetricResolver.summaryOptions) { option in
-                        metricChip(option)
-                    }
-                }
-            }
-
-            Divider()
-
-            // 第二组：单个模型 × 周期 矩阵
-            VStack(alignment: .leading, spacing: 6) {
-                groupTitle("单个模型", "精确到某个模型的某个周期，括号内为当前余量")
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
-                    GridRow {
-                        Text("模型")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 92, alignment: .leading)
-                        ForEach(QuotaPeriod.allCases) { period in
-                            Text(period.title)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 96, alignment: .leading)
-                        }
-                    }
-
-                    Divider()
-                        .gridCellUnsizedAxes(.horizontal)
-
-                    ForEach(modelOptions, id: \.name) { item in
-                        GridRow {
-                            modelLabel(name: item.name, display: item.display)
-                                .frame(width: 92, alignment: .leading)
-
-                            ForEach(QuotaPeriod.allCases) { period in
-                                metricCheckCell(model: item.name, display: item.display, period: period)
-                                    .frame(width: 96, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if settings.menuBarMetrics.count >= Self.maxMetrics {
-                Text("已选 \(settings.menuBarMetrics.count) 项（上限），菜单栏会并排显示 \(settings.menuBarMetrics.count) 个图标。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else if settings.menuBarMetrics.count > 1 {
-                Text("已选 \(settings.menuBarMetrics.count) 项，菜单栏会并排显示 \(settings.menuBarMetrics.count) 个图标。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(11)
         .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
     }
 
-    private func groupTitle(_ title: String, _ subtitle: String) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold))
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+    private var slotCountBinding: Binding<Int> {
+        Binding(
+            get: { settings.menuBarSlots.count },
+            set: { settings.setMenuBarSlotCount($0) }
+        )
+    }
+
+    private func slotRow(index: Int, slot: MenuBarSlot) -> some View {
+        let state = service.state(for: slot.accountID)
+        let percent = MetricResolver.percent(for: slot.metricKey, models: state.models)
+
+        return HStack(spacing: 7) {
+            Text("第 \(index + 1) 个")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 40, alignment: .leading)
+
+            Picker("账户", selection: Binding(
+                get: { slot.accountID },
+                set: { settings.updateMenuBarSlot(id: slot.id, accountID: $0) }
+            )) {
+                ForEach(settings.accounts) { account in
+                    Text(account.name).tag(account.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 104, alignment: .leading)
+            .help("第 \(index + 1) 个环使用哪个账户")
+
+            Picker("余量", selection: Binding(
+                get: { slot.metricKey },
+                set: { settings.updateMenuBarSlot(id: slot.id, metricKey: $0) }
+            )) {
+                Section("汇总") {
+                    ForEach(MetricResolver.summaryOptions) { option in
+                        Text(option.title).tag(option.key)
+                    }
+                }
+                ForEach(MetricResolver.modelOptions(including: state.models), id: \.name) { item in
+                    Section(item.display) {
+                        ForEach(QuotaPeriod.allCases) { period in
+                            Text(period.title)
+                                .tag(MetricResolver.modelMetricKey(model: item.name, period: period))
+                        }
+                    }
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 158, alignment: .leading)
+            .help("第 \(index + 1) 个环显示哪个余量")
+
+            Spacer(minLength: 2)
+
+            if let percent {
+                Text("\(percent)%")
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(QuotaStyle.color(for: percent, warnAt: settings.warnThreshold))
+            } else {
+                Text(state.error == nil ? "暂无数据" : "未登录")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .help(state.error ?? "该余量项暂无数据")
+            }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
     }
 
     private func modelLabel(name: String, display: String) -> some View {
@@ -286,114 +309,6 @@ struct SettingsView: View {
             Text(display)
                 .font(.system(size: 12, weight: .medium))
         }
-    }
-
-    /// 汇总项的小胶囊
-    private func metricChip(_ option: MetricResolver.MetricOption) -> some View {
-        let isOn = settings.menuBarMetrics.contains(option.key)
-        let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
-        let value = MetricResolver.percent(for: option.key, models: service.models)
-
-        return Button {
-            toggleMetric(option.key)
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 10.5, weight: .semibold))
-                Text(option.title)
-                    .font(.system(size: 11, weight: isOn ? .semibold : .regular))
-                if let value {
-                    Text("\(value)%")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            isOn
-                            ? QuotaStyle.color(for: value, warnAt: settings.warnThreshold)
-                            : Color.secondary.opacity(0.7)
-                        )
-                }
-            }
-            .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
-            .opacity(isLocked ? 0.45 : 1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(
-                    isOn ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.05)
-                )
-            )
-            .overlay(
-                Capsule().strokeBorder(
-                    isOn ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.12),
-                    lineWidth: 0.5
-                )
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isLocked)
-        .help(option.hint)
-    }
-
-    /// 单个模型 × 周期的勾选格（带当前余量）
-    private func metricCheckCell(model: String, display: String, period: QuotaPeriod) -> some View {
-        let key = MetricResolver.modelMetricKey(model: model, period: period)
-        let isOn = settings.menuBarMetrics.contains(key)
-        let isLocked = !isOn && settings.menuBarMetrics.count >= Self.maxMetrics
-        let current = service.models.first { $0.modelName == model }
-        let available = current?.isAvailable(period) ?? true
-        let value = current?.remainingPercent(period)
-
-        return Button {
-            toggleMetric(key)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
-
-                if let value, available {
-                    Text("\(value)%")
-                        .font(.system(size: 11, weight: isOn ? .semibold : .regular))
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            isOn
-                            ? QuotaStyle.color(for: value, warnAt: settings.warnThreshold)
-                            : Color.secondary
-                        )
-                    if current?.isExhausted(period) == true {
-                        Text("已用尽")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(QuotaStyle.critical)
-                    }
-                } else {
-                    Text(available ? "暂无数据" : "无此限额")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .opacity(isLocked ? 0.45 : 1)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isLocked)
-        .help("\(display) · \(period.title)")
-    }
-
-    /// 最多同时展示的项数，避免菜单栏被撑得过宽
-    private static let maxMetrics = 4
-
-    private func toggleMetric(_ key: String) {
-        var list = settings.menuBarMetrics
-        if let index = list.firstIndex(of: key) {
-            // 至少保留一项
-            if list.count > 1 {
-                list.remove(at: index)
-            }
-        } else {
-            guard list.count < Self.maxMetrics else { return }
-            list.append(key)
-        }
-        settings.menuBarMetrics = list
     }
 
     // MARK: - 文本模板编辑器
@@ -619,7 +534,11 @@ struct SettingsView: View {
     }
 
     private var metrics: [MenuBarMetric] {
-        MetricResolver.resolve(keys: settings.menuBarMetrics, models: service.models)
+        MetricResolver.resolve(
+            slots: settings.menuBarSlots,
+            accounts: settings.accounts,
+            states: service.states
+        )
     }
 
     private var rendered: String {

@@ -1,14 +1,31 @@
 import Foundation
 
-/// 菜单栏里可展示的单个余量项
+/// 菜单栏里一个环（图标）的配置：来自哪个账户的哪个余量项
+struct MenuBarSlot: Codable, Identifiable, Equatable {
+    var id: String
+    var accountID: String
+    var metricKey: String
+
+    init(id: String = UUID().uuidString.lowercased(), accountID: String, metricKey: String) {
+        self.id = id
+        self.accountID = accountID
+        self.metricKey = metricKey
+    }
+}
+
+/// 菜单栏里可展示的单个余量项（已解析出账户、数值与详情）
 struct MenuBarMetric: Identifiable, Equatable {
+    let slotID: String
     let key: String
     let title: String
     let percent: Int?
     /// 悬停提示里说明该项具体对应哪个模型、哪个周期（汇总项会带出实际来源）
     var detail: String = ""
+    var accountID: String = AccountProfile.defaultID
+    var accountName: String = ""
+    var error: String?
 
-    var id: String { key }
+    var id: String { slotID }
 }
 
 /// 解析「菜单栏展示内容」选项：支持汇总项与单个模型的单项额度
@@ -66,19 +83,32 @@ enum MetricResolver {
         return list
     }
 
-    /// 按勾选项解析出要显示的指标（顺序跟随 options）
-    static func resolve(keys: [String], models: [ModelRemain]) -> [MenuBarMetric] {
-        let selected = keys.isEmpty ? AppDefaults.menuBarMetrics : keys
-        return options()
-            .filter { selected.contains($0.key) }
-            .map {
-                MenuBarMetric(
-                    key: $0.key,
-                    title: $0.title,
-                    percent: percent(for: $0.key, models: models),
-                    detail: sourceDetail(forKey: $0.key, title: $0.title, models: models)
-                )
-            }
+    /// 按每个环的配置（账户 + 余量项）解析出要显示的指标
+    static func resolve(
+        slots: [MenuBarSlot],
+        accounts: [AccountProfile],
+        states: [String: AccountQuotaState]
+    ) -> [MenuBarMetric] {
+        slots.map { slot in
+            let state = states[slot.accountID] ?? AccountQuotaState(accountID: slot.accountID)
+            let accountName = accounts.first(where: { $0.id == slot.accountID })?.name ?? "未知账户"
+            let itemTitle = title(for: slot.metricKey)
+            return MenuBarMetric(
+                slotID: slot.id,
+                key: slot.metricKey,
+                title: itemTitle,
+                percent: percent(for: slot.metricKey, models: state.models),
+                detail: sourceDetail(forKey: slot.metricKey, title: itemTitle, models: state.models),
+                accountID: slot.accountID,
+                accountName: accountName,
+                error: state.error
+            )
+        }
+    }
+
+    /// 展示项 key 对应的标题（找不到时退回 key 本身）
+    static func title(for key: String) -> String {
+        options().first(where: { $0.key == key })?.title ?? key
     }
 
     /// 某个展示项的来源说明：明确到模型与周期（5 小时窗口 / 本周额度），供悬停提示使用

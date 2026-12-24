@@ -30,7 +30,11 @@ struct StatusBarLabelView: View {
     @ObservedObject var settings: AppSettings
 
     private var metrics: [MenuBarMetric] {
-        MetricResolver.resolve(keys: settings.menuBarMetrics, models: service.models)
+        MetricResolver.resolve(
+            slots: settings.menuBarSlots,
+            accounts: settings.accounts,
+            states: service.states
+        )
     }
 
     private var isWarning: Bool {
@@ -45,23 +49,26 @@ struct StatusBarLabelView: View {
             .help(tooltipText)
     }
 
-    /// 悬停详情：说明每个图标对应哪个账户、哪个模型、5 小时窗口还是本周
+    /// 悬停详情：逐环显示所属账户、模型与周期（5 小时窗口 / 本周额度）和余量
     private var tooltipText: String {
-        var lines = ["账户：\(settings.selectedAccount.name)"]
         if settings.labelMode == "text" {
             let text = LabelFormatter.render(
                 template: settings.customTemplate,
                 models: service.models
             )
-            lines.append("文字模板：\(text)")
-            return lines.joined(separator: "\n")
+            return "账户：\(settings.selectedAccount.name)\n文字模板：\(text)"
         }
-        for metric in metrics {
+        var lines: [String] = []
+        for (index, metric) in metrics.enumerated() {
+            let prefix = metrics.count > 1 ? "\(index + 1). " : ""
             let value = metric.percent.map { "\($0)%" } ?? "暂无数据"
-            lines.append("• \(metric.detail)：\(value)")
+            lines.append("\(prefix)\(metric.accountName) · \(metric.detail)：\(value)")
         }
-        if let error = service.error {
-            lines.append("⚠️ \(error)")
+        var seenErrors: Set<String> = []
+        for metric in metrics {
+            if let error = metric.error, seenErrors.insert(error).inserted {
+                lines.append("⚠️ \(metric.accountName)：\(error)")
+            }
         }
         return lines.joined(separator: "\n")
     }
@@ -99,7 +106,7 @@ struct StatusBarLabelView: View {
     /// 内容指纹：任何会影响渲染结果的设置或数据变化都会改变它
     private var labelKey: String {
         let metricPart = metrics
-            .map { "\($0.key)=\($0.percent.map(String.init) ?? "nil")" }
+            .map { "\($0.slotID):\($0.accountID):\($0.key)=\($0.percent.map(String.init) ?? "nil")" }
             .joined(separator: ",")
         let textPart = settings.labelMode == "text"
             ? LabelFormatter.render(template: settings.customTemplate, models: service.models)
