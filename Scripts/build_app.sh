@@ -35,9 +35,9 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.7-test.7</string>
+    <string>1.0.7-test.8</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>13</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -57,10 +57,10 @@ EOF
 echo "==> 临时签名（ad-hoc）"
 codesign --force --deep -s - "$APP"
 
-echo "==> 打包 dist/MPlanBar-1.0.7-test.7.zip"
+echo "==> 打包 dist/MPlanBar-1.0.7-test.8.zip"
 cd dist
-rm -f MPlanBar-1.0.7-test.7.zip
-zip -qry MPlanBar-1.0.7-test.7.zip MPlanBar.app
+rm -f MPlanBar-1.0.7-test.8.zip
+zip -qry MPlanBar-1.0.7-test.8.zip MPlanBar.app
 cd ..
 
 echo "完成：dist/MPlanBar.app"

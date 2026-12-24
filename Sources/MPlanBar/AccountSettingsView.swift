@@ -39,24 +39,13 @@ struct AccountSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("每个账户使用独立的 MMX 配置目录，登录和额度互不影响。菜单栏、面板与文字模板展示当前选中的账户。")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button {
-                    addName = settings.nextAccountName()
-                    showAddAlert = true
-                } label: {
-                    Label("添加账户", systemImage: "plus")
-                }
-                .controlSize(.small)
+            if ui.isManaging {
+                managementHeader
+                accountList
+                selectedAccountCard
+            } else {
+                accountSummary
             }
-
-            accountList
-            selectedAccountCard
         }
         .alert("添加账户", isPresented: $ui.showAddAlert) {
             TextField("账户名称", text: $ui.addName)
@@ -64,6 +53,7 @@ struct AccountSettingsSection: View {
             Button("添加") {
                 settings.addAccount(name: addName)
                 addName = ""
+                ui.isManaging = true
             }
         } message: {
             Text("会创建独立的 MMX 配置目录并自动选中；下一步按提示在终端完成登录。")
@@ -94,6 +84,111 @@ struct AccountSettingsSection: View {
         .onChange(of: settings.selectedAccountID) { _, _ in
             actionNotice = nil
         }
+    }
+
+    // MARK: - 摘要 / 管理模式切换
+
+    /// 默认只展示账户胶囊摘要；进入“管理”后才展开完整列表与登录配置
+    private var accountSummary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                Text("共 \(settings.accounts.count) 个账户，各自独立登录、互不影响。")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button {
+                    addName = settings.nextAccountName()
+                    showAddAlert = true
+                } label: {
+                    Label("添加账户", systemImage: "plus")
+                }
+                .controlSize(.small)
+                Button {
+                    ui.isManaging = true
+                } label: {
+                    Label("管理", systemImage: "slider.horizontal.3")
+                }
+                .controlSize(.small)
+                .help("管理账户登录、重命名、删除与刷新")
+            }
+
+            HStack(spacing: 8) {
+                ForEach(settings.accounts) { account in
+                    accountChip(account)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var managementHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("每个账户使用独立的 MMX 配置目录，登录和额度互不影响。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button {
+                addName = settings.nextAccountName()
+                showAddAlert = true
+            } label: {
+                Label("添加账户", systemImage: "plus")
+            }
+            .controlSize(.small)
+            Button {
+                ui.isManaging = false
+            } label: {
+                Label("完成", systemImage: "checkmark")
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func accountChip(_ account: AccountProfile) -> some View {
+        let isSelected = account.id == settings.selectedAccountID
+        let state = service.state(for: account.id)
+        let status = statusInfo(for: state)
+
+        return Button {
+            select(account)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.55))
+                Text(account.name)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                if account.isDefault {
+                    Text("默认")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                }
+                Circle()
+                    .fill(status.color)
+                    .frame(width: 5, height: 5)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045))
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                    lineWidth: 0.5
+                )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(state.error.map { "\(account.name)：\($0)" } ?? "切换到「\(account.name)」并刷新额度")
     }
 
     // MARK: - 账户列表
@@ -364,8 +459,9 @@ struct AccountSettingsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(11)
-        .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+        .padding(.top, 4)
+        .padding(.horizontal, 2)
+        .padding(.bottom, 2)
     }
 
     // MARK: - 状态与操作
@@ -466,4 +562,5 @@ final class AccountSettingsUIModel: ObservableObject {
     @Published var renameName = ""
     @Published var deleteTarget: AccountProfile?
     @Published var actionNotice: String?
+    @Published var isManaging = false
 }

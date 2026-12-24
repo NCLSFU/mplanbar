@@ -115,8 +115,7 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .padding(12)
-                .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+                .padding(.vertical, 2)
             }
 
             // 6. 数据来源
@@ -153,8 +152,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .padding(12)
-                .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+                .padding(.vertical, 2)
             }
 
             // 7. 系统相关
@@ -274,8 +272,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(12)
-        .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+        .padding(.vertical, 2)
     }
 
     private var slotCountBinding: Binding<Int> {
@@ -447,8 +444,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(12)
-        .background(QuotaStyle.cardBackground(radius: QuotaStyle.innerRadius))
+        .padding(.vertical, 2)
     }
 
     // MARK: - 面板展示周期（按模型勾选）
@@ -470,8 +466,8 @@ struct SettingsView: View {
                 }
             }
 
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
-                GridRow {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 10) {
                     Text("模型")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -482,13 +478,13 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                             .frame(width: 148, alignment: .leading)
                     }
+                    Spacer(minLength: 0)
                 }
 
                 Divider()
-                    .gridCellUnsizedAxes(.horizontal)
 
                 ForEach(modelOptions, id: \.name) { item in
-                    GridRow {
+                    HStack(spacing: 10) {
                         modelLabel(name: item.name, display: item.display)
                             .frame(width: 116, alignment: .leading)
 
@@ -496,6 +492,7 @@ struct SettingsView: View {
                             periodCell(model: item.name, display: item.display, period: period)
                                 .frame(width: 148, alignment: .leading)
                         }
+                        Spacer(minLength: 0)
                     }
                 }
             }
