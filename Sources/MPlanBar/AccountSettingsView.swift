@@ -67,21 +67,19 @@ struct AccountSettingsSection: View {
         } message: {
             Text("会创建独立的 MMX 配置目录并自动选中；下一步按提示在终端完成登录。")
         }
-        .alert("重命名账户", isPresented: renamePresented) {
+        .alert("重命名账户", isPresented: renamePresented, presenting: renameTargetAccount) { account in
             TextField("账户名称", text: $ui.renameName)
             Button("取消", role: .cancel) {
-                renameTargetID = nil
-                renameName = ""
+                ui.renameName = ""
             }
             Button("保存") {
-                if let id = renameTargetID {
-                    settings.renameAccount(id: id, name: renameName)
-                }
-                renameTargetID = nil
-                renameName = ""
+                settings.renameAccount(id: account.id, name: ui.renameName)
+                ui.renameName = ""
             }
-        } message: {
-            Text("只修改显示名称，不影响配置目录和登录状态。")
+        } message: { account in
+            Text(account.isDefault
+                 ? "默认账户只修改显示名称，仍沿用 ~/.mmx 登录，不影响凭证与额度。"
+                 : "只修改显示名称，不影响配置目录和登录状态。")
         }
         .alert("删除账户？", isPresented: deletePresented, presenting: deleteTarget) { account in
             Button("取消", role: .cancel) { deleteTarget = nil }
@@ -425,13 +423,18 @@ struct AccountSettingsSection: View {
         }
     }
 
+    /// 弹窗展示时把账户对象一并传入；即使 dismiss 先清空 renameTargetID，保存动作仍持有正确账户
+    private var renameTargetAccount: AccountProfile? {
+        guard let id = renameTargetID else { return nil }
+        return settings.account(withID: id)
+    }
+
     private var renamePresented: Binding<Bool> {
         Binding(
             get: { renameTargetID != nil },
             set: { presented in
                 if !presented {
                     renameTargetID = nil
-                    renameName = ""
                 }
             }
         )

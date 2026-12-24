@@ -51,7 +51,7 @@ Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mpl
 ## 从源码构建
 
 ```bash
-./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.4.zip
+./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.5.zip
 ```
 
 要求：Xcode Command Line Tools（`swiftc`），不需要完整 Xcode。
