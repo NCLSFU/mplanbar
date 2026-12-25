@@ -233,7 +233,7 @@ final class QuotaService: ObservableObject {
                     return .failure("该账户尚未登录，请在设置中点击“终端登录”，登录完成后重试。")
                 }
                 if object["available_amount"] != nil || object["cash_balance"] != nil {
-                    return .failure("该账户返回的是按量付费余额，不是 Token Plan 额度；本测试版仅展示 Token Plan。")
+                    return .failure("该账户返回的是按量付费余额，不是 Token Plan 额度；本应用仅展示 Token Plan。")
                 }
             }
 

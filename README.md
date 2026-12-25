@@ -13,7 +13,7 @@ macOS 菜单栏应用：调用 [MiniMax CLI（mmx）](https://github.com/MiniMax
 - **鼠标悬停详情**：鼠标移到菜单栏图标上，逐环显示所属账户、模型与周期（5 小时窗口 / 本周额度）和余量；某账户出错时单独提示
 - **弹出面板**：各模型 5 小时窗口 / 本周额度进度条、已用 / 总量、重置时间、Boost 倍率、立即刷新
 - **低额度预警**：余量低于阈值（默认 20%，可调）时进度条 / 圆环变红，文字模式前缀 ⚠️
-- **多账户（测试功能，方式一）**：每个账户使用独立的 `MMX_CONFIG_DIR`，设置页添加/重命名/删除账户并复制或执行终端登录命令；面板顶部切换当前账户，各账户额度、错误与更新时间完全隔离
+- **多账户（方式一：每账户独立 `MMX_CONFIG_DIR`）**：每个账户使用独立的 `MMX_CONFIG_DIR`，设置页添加/重命名/删除账户并复制或执行终端登录命令；面板顶部切换当前账户，各账户额度、错误与更新时间完全隔离
 - **设置**：多账户管理、刷新间隔、菜单栏样式、每环配置（环数量与各环账户 / 余量）、文字模板、预警阈值、mmx 路径覆盖、开机自启、一键恢复默认
 - **模板变量**（中文）：`{通用·窗口}` `{通用·本周}` `{视频·窗口}` `{视频·本周}` `{图片·窗口}` `{语音·本周}` `{最低}`，例如 `通用{通用·窗口}% 视频{视频·窗口}%`
 - 自动探测 mmx 位置：常见安装位置（`/opt/homebrew/bin` → `/usr/local/bin` → `~/.local/bin` → `~/bin`）→ Node 版本管理器（nvm / asdf / fnm / volta）→ 应用自带 Node 运行时 → `PATH`
@@ -30,14 +30,20 @@ curl -fsSL https://raw.githubusercontent.com/NCLSFU/homebrew-tap/main/install.sh
 
 Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mplanbar`。
 
+升级到最新版：
+
+```bash
+brew update && brew upgrade --cask NCLSFU/tap/mplanbar
+```
+
 ## 前置条件
 
 - macOS 14+（Apple Silicon）
 - 已安装并登录 mmx：终端执行 `mmx auth login`
 
-## 多账户测试（`test/multi-account`）
+## 多账户
 
-1. 打开“设置 → 套餐账户（多账户测试）”，点“添加账户”。
+1. 打开“设置 → 套餐账户”，点“添加账户”。
 2. 点“在终端中登录”（或复制登录命令到终端执行）。OAuth 或 API Key 登录都在 mmx 自己的交互流程里完成，应用不读取、不保存 Key。
 3. 登录完成后点“测试连接”。点开菜单栏面板顶部的账户选择器即可切换；菜单栏图标、文字模板和面板都展示当前选中账户。
 4. 删除自定义账户时会先确认，并把该账户的独立配置目录移到废纸篓。
@@ -46,12 +52,12 @@ Homebrew 7 若提示 untrusted tap，先执行 `brew trust --cask nclsfu/tap/mpl
 
 - 默认账户：沿用原有 `~/.mmx` 登录，不设置 `MMX_CONFIG_DIR`。
 - 自定义账户：`~/.mplanbar/mmx-configs/<账户 UUID>/config.json`，目录权限 0700，由 mmx 自己写入登录凭证。
-- 本版本仅支持同时展示一个选中账户，不跨账户合并百分比；按量付费 Key 的余额结构会被识别并提示“不是 Token Plan”。
+- 面板本次仅展示当前选中的账户，不跨账户合并百分比；按量付费 Key 的余额结构会被识别并提示“不是 Token Plan”。
 
 ## 从源码构建
 
 ```bash
-./Scripts/build_app.sh   # 测试版产出 dist/MPlanBar.app 与 dist/MPlanBar-1.0.7-test.8.zip
+./Scripts/build_app.sh   # 产出 dist/MPlanBar.app 与 dist/MPlanBar-2.0.0.zip
 ```
 
 要求：Xcode Command Line Tools（`swiftc`），不需要完整 Xcode。

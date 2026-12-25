@@ -24,8 +24,8 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            // 0. 多账户（测试分支：方式一，每账户独立 MMX_CONFIG_DIR）
-            Section("套餐账户（多账户测试）") {
+            // 0. 多账户（方式一：每账户独立 MMX_CONFIG_DIR）
+            Section("套餐账户") {
                 AccountSettingsSection()
             }
 
